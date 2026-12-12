@@ -1,0 +1,15 @@
+# Original ChatGPT export and generated upload bundle
+*.zip
+
+# Raw downloads used by the data scripts
+cache/
+data/cache/
+*.csv
+sleeper.json
+espn/
+
+__pycache__/
+.DS_Store
+
+# Local editor/preview settings
+.claude/

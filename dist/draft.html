@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>College Draft Board · Dynasty Outlook</title>
+<link rel="stylesheet" href="app.css"><link rel="icon" href="favicon.svg" type="image/svg+xml">
+</head>
+<body>
+<header class="top"><nav><strong class="brand">Dynasty Outlook</strong><div class="routes"><a href="index.html">NFL players</a><a href="draft.html" aria-current="page">College draft</a></div></nav></header>
+<main class="shell">
+<div class="heading"><h1>College draft</h1><small>2027–2029 prospects<br>2024–2026 college stats</small></div>
+<section class="board draft-board" aria-label="College prospects">
+<div class="year" id="years" aria-label="Estimated eligibility year"></div>
+<div class="prospect-controls">
+ <label><input type="checkbox" id="capital"> Include projected NFL draft capital</label>
+ <span id="capital-status"></span>
+</div>
+<div class="draft-filters">
+<label>Player or school <input type="search" id="query" placeholder="Search name or school"></label>
+<label>Position <select id="position"></select></label>
+<label>Subdivision <select id="division"><option value="">All subdivisions</option><option>FBS</option><option>FCS</option></select></label>
+<label>Sort by <select id="sort"><option value="grade">Prospect score</option><option value="pick">Projected NFL pick</option><option value="name">Player name</option><option value="school">School</option></select></label>
+</div>
+<div class="scroll"><table class="draft-table" aria-label="College offensive players"><thead><tr>
+<th scope="col">Player</th><th scope="col">Pos.</th><th scope="col">School</th><th class="class" scope="col">Class</th><th scope="col">Production</th><th scope="col" id="capital-heading" hidden>Mock pick</th><th scope="col">Score</th>
+</tr></thead><tbody id="rows"></tbody></table></div>
+<div class="paging"><p id="count" aria-live="polite"></p><div class="actions"><button id="prev" type="button">Previous</button><button id="next" type="button">Next</button></div></div>
+</section>
+<details class="model-note">
+<summary>How the rankings work</summary>
+<p>Production grades use 2024–2026 ESPN game box scores. Metrics are weighted percentiles against rostered players at the same position and season. The grade weights available seasons 20%, 30%, and 50%, respectively, and rebalances when a season is missing. Sample size moves small-sample scores toward 35. Current FCS players receive a 10% production adjustment. FB and HB use the RB model.</p>
+<p>Projected draft capital uses consensus mock picks, dated <span id="draft-date"></span>. When enabled, the score uses 75% production and 25% draft capital for players with a projection. The capital grade falls logarithmically from 100 at pick 1 to 0 at pick 257. Players without a mock pick keep their production score. These are model weights and mock projections.</p>
+<p><a id="box-source">ESPN box scores via SportsDataverse</a> · <a id="draft-source">TheDraftroom mock projections</a></p>
+<p>Approximate first eligible draft based on ESPN’s listed 2026 class. Juniors and older are assigned 2027, sophomores 2028, and freshmen 2029. Actual eligibility depends on time since high school and NFL approval for early entry. Redshirts, waivers, transfers, and declarations can change the year. Players with missing or conflicting class data appear under Unassigned. <a href="https://operations.nfl.com/calendar-events/nfl-draft/nfl-draft-rules/">NFL draft eligibility rules</a></p>
+<p id="coverage"></p>
+<p>Select a player for season totals, score components, and their ESPN profile. Players with no recorded offensive production appear as ungraded.</p>
+</details>
+</main>
+<script src="draft-data.js"></script>
+<script src="prospect-data.js"></script>
+<script>
+'use strict';
+const get=id=>document.getElementById(id);
+const [ID,NAME,SCHOOL,DIVISION,POSITION,CLASS,YEAR,HEIGHT,WEIGHT]=[0,1,2,3,4,5,6,7,8];
+const skillPositions=new Set(['QB','RB','HB','FB','WR','TE']);
+const lines=new Set(['OL','OT','OG','C','G','T','IOL','LT','RT','LG','RG','OC']);
+const years=[['2027','2027'],['2028','2028'],['2029','2029'],['all','All years'],['unknown','Unassigned']];
+const pageSize=30;
+let selectedYear='2027', page=0;
+const capital=get('capital');
+const sort=get('sort');
+const pickOption=sort.querySelector('[value="pick"]');
+const detailsPositions={HB:'RB',FB:'RB'};
+let capitalPreference=false;
+function option(select,value,label){
+ const item=document.createElement('option');
+ item.value=value;
+ item.textContent=label;
+ select.append(item);
+}
+option(get('position'),'skill','Skill positions');
+option(get('position'),'','All positions');
+option(get('position'),'line','Offensive line (all)');
+for(const code of [...new Set(draftData.rows.map(row=>row[POSITION]))].sort()) option(get('position'),code,code);
+get('position').value='skill';
+function cell(row,value,className=''){
+ const td=row.insertCell();
+ td.className=className;
+ td.textContent=value;
+ return td;
+}
+function production(player){
+ return prospectData.players[player[ID]]?.production ?? null;
+}
+function score(player){
+ const base=production(player);
+ const pick=prospectData.draft[player[ID]];
+ if(base===null||!capital.checked||!pick) return base;
+ const draftGrade=Math.max(0, 100*(1-Math.log(pick)/Math.log(257)));
+ return Math.round((base*.75+draftGrade*.25)*10)/10;
+}
+function describe(row,player,record){
+ const content=cell(row,'');
+ content.colSpan=capital.checked?7:6;
+ content.className='prospect-detail';
+ const link=document.createElement('a');
+ link.href='https://www.espn.com/college-football/player/_/id/'+encodeURIComponent(player[ID]);
+ link.textContent='ESPN profile';
+ content.append(link, ' · Estimated eligibility '+(player[YEAR]||'unassigned')+' · '+[player[HEIGHT],player[WEIGHT]].filter(Boolean).join(' / '));
+ if(!record) return;
+ const list=document.createElement('ul');
+ const metrics=prospectData.metrics[detailsPositions[player[POSITION]]||player[POSITION]];
+ for(const [year, season] of Object.entries(record.seasons).reverse()){
+  const item=document.createElement('li');
+  const [comp,att,pass,passTD,int]=season.pass;
+  const [carries,rush,rushTD]=season.rush;
+  const [catches,rec,recTD]=season.rec;
+  const stats=[];
+  if(att) stats.push(`${comp}/${att} passing, ${pass} yd, ${passTD} TD, ${int} INT`);
+  if(carries) stats.push(`${carries} carries, ${rush} yd, ${rushTD} TD`);
+  if(catches) stats.push(`${catches} rec, ${rec} yd, ${recTD} TD, ${season.share}% team receiving yard share`);
+  item.textContent=`${year} · ${season.games} box-score games · ${stats.join(' · ')} · Grade ${season.grade.toFixed(1)}`;
+  const components=document.createElement('small');
+  components.textContent=metrics.map(([name,weight],i)=>`${name} ${season.components[i].toFixed(1)}/${Math.round(100*weight)}`).join(' · ')
+   +` · Sample confidence ${Math.round(season.confidence*100)}%`;
+  item.append(components);
+  list.append(item);
+ }
+ content.append(list);
+}
+function draw(){
+ const hasMock=Object.keys(prospectData.draft).length>0&&['2027','all'].includes(selectedYear);
+ capital.disabled=!hasMock;
+ capital.checked=hasMock&&capitalPreference;
+ get('capital-heading').hidden=!capital.checked;
+ pickOption.disabled=!capital.checked;
+ if(!capital.checked&&sort.value==='pick') sort.value='grade';
+ get('capital-status').textContent=!hasMock?'Mock picks unavailable for this class.'
+  :capital.checked?'75% production / 25% draft capital where a mock pick is available.':'Production only.';
+
+ const query=get('query').value.toLowerCase().trim();
+ const position=get('position').value;
+ const division=get('division').value;
+ const matches=draftData.rows.filter(player=>{
+  const yearMatches=selectedYear==='all'||(selectedYear==='unknown'?player[YEAR]===null:String(player[YEAR])===selectedYear);
+  const code=player[POSITION];
+  const positionMatches=!position||position===code
+   ||(position==='skill'&&skillPositions.has(code))
+   ||(position==='line'&&lines.has(code));
+  return yearMatches&&positionMatches&&(!division||player[DIVISION].split(' / ').includes(division))
+   &&(player[NAME]+' '+player[SCHOOL]).toLowerCase().includes(query);
+ });
+ if(sort.value==='school') matches.sort((a,b)=>a[SCHOOL].localeCompare(b[SCHOOL])||a[NAME].localeCompare(b[NAME]));
+ if(sort.value==='grade') matches.sort((a,b)=>(score(b)??-1)-(score(a)??-1));
+ if(sort.value==='pick') matches.sort((a,b)=>(prospectData.draft[a[ID]]??Infinity)-(prospectData.draft[b[ID]]??Infinity)||(score(b)??-1)-(score(a)??-1));
+ const start=page*pageSize;
+ const rows=get('rows');
+ rows.replaceChildren();
+ for(const player of matches.slice(start,start+pageSize)){
+  const row=rows.insertRow();
+  const record=prospectData.players[player[ID]];
+  const button=document.createElement('button');
+  button.className='prospect-name';
+  button.type='button';
+  button.textContent=player[NAME];
+  button.setAttribute('aria-expanded','false');
+  button.addEventListener('click',()=>{
+   const expanded=button.getAttribute('aria-expanded')==='true';
+   button.setAttribute('aria-expanded',String(!expanded));
+   if(expanded) row.nextElementSibling.remove();
+   else {
+    const detail=rows.insertRow(row.sectionRowIndex+1);
+    describe(detail,player,record);
+   }
+  });
+  cell(row,'').append(button);
+  cell(row,player[POSITION],'pos').dataset.pos=player[POSITION];
+  const school=cell(row,player[SCHOOL]);
+  const tier=document.createElement('small');
+  tier.className='school-division';
+  tier.textContent=player[DIVISION];
+  school.append(tier);
+  cell(row,player[CLASS]||'—','class');
+  const grade=cell(row,record?.production.toFixed(1)??'—','num');
+  if(record?.provisional){
+   const label=document.createElement('small');
+   label.className='school-division';
+   label.textContent='Provisional';
+   grade.append(label);
+  }
+  if(capital.checked) cell(row,prospectData.draft[player[ID]]?`#${prospectData.draft[player[ID]]}`:'—','num');
+  cell(row,score(player)?.toFixed(1)??'—','num');
+ }
+ if(!matches.length) cell(rows.insertRow(),'No players match these filters.').colSpan=capital.checked?7:6;
+ get('count').textContent=matches.length?(start+1).toLocaleString()+'–'+Math.min(start+pageSize,matches.length).toLocaleString()+' of '+matches.length.toLocaleString()+' players':'0 players';
+ get('prev').disabled=page===0;
+ get('next').disabled=start+pageSize>=matches.length;
+}
+for(const [value,label] of years){
+ const button=document.createElement('button');
+ button.type='button';
+ button.textContent=label;
+ button.setAttribute('aria-pressed',String(value===selectedYear));
+ button.addEventListener('click',()=>{
+  selectedYear=value;
+  page=0;
+  for(const other of get('years').children) other.setAttribute('aria-pressed',String(other===button));
+  draw();
+ });
+ get('years').append(button);
+}
+for(const id of ['query','position','division','sort']) get(id).addEventListener(id==='query'?'input':'change',()=>{page=0;draw()});
+for(const [id,direction] of [['prev',-1],['next',1]]){
+ get(id).addEventListener('click',()=>{
+  page+=direction;
+  draw();
+  get('rows').querySelector('button')?.focus({preventScroll:true});
+  get('count').closest('.board').querySelector('thead').scrollIntoView({block:'start'});
+ });
+}
+get('coverage').textContent='Production data pulled '+prospectData.asOf+'. Roster snapshot as of '+draftData.date+'. '+draftData.schools.FBS+' FBS and '+draftData.schools.FCS+' FCS school rosters had offensive player data.'+(draftData.unavailable.length?' '+draftData.unavailable.length+' schools had unavailable or empty rosters.':'');
+capital.addEventListener('change',()=>{
+ capitalPreference=capital.checked;
+ page=0;
+ draw();
+});
+get('draft-date').textContent=prospectData.draftDate||'unavailable';
+get('draft-source').href=prospectData.draftSource;
+get('box-source').href=prospectData.boxSource;
+draw();
+</script>
+</body>
+</html>
