@@ -1,4 +1,0 @@
-# Netlify: serve the prebuilt static site in dist/. No build step needed.
-[build]
-  publish = "dist"
-  command = ""

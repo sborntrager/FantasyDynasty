@@ -152,15 +152,18 @@ for p in roster:
         'Established on the same team.' if continuity == 80 else
         'With a different team than the prior season.' if continuity == 35 else 'Prior NFL team unavailable.'
     ]
-    players.append(dict(n=name, p=position, t=code, age=season - born.year, s=history,
+    players.append(dict(id=p['player_id'], gsis=identity, espn=espn_id or None, yahoo=p.get('yahoo_id'),
+                        n=name, p=position, t=code, age=season - born.year, s=history,
                         f=[role, attack, competition, continuity], note=' '.join(filter(None, notes)),
                         college=f'https://www.espn.com/college-football/player/stats/_/id/{espn_id}' if uses_college else None))
 players.sort(key=lambda p: p['n'])
 assert len(players) > 600
+assert len({p['id'] for p in players}) == len(players), 'Duplicate Sleeper IDs'
 college_count = sum(p['college'] is not None for p in players)
 assert college_count > 50, f'College coverage unexpectedly low: {college_count}'
 assert all(any(r[1] == 'College' for r in next(p['s'] for p in players if p['n'] == name))
            for name in ('Fernando Mendoza', 'Carnell Tate', 'Denzel Boston', 'J.J. McCarthy'))
-out = Path(__file__).resolve().parents[1] / 'dist' / 'players.js'
-out.write_text('const snapshot = ' + json.dumps(dict(asOf=as_of.isoformat(), latestGame=latest_game, players=players)) + ';\n')
+out = Path(__file__).resolve().parents[1] / 'public' / 'data' / 'players.json'
+out.parent.mkdir(parents=True, exist_ok=True)
+out.write_text(json.dumps(dict(asOf=as_of.isoformat(), latestGame=latest_game, players=players), separators=(',', ':')))
 print(f'{len(players)} players, {college_count} with college inputs, games through {latest_game}')

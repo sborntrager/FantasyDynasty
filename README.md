@@ -1,72 +1,85 @@
 # Dynasty Outlook
 
-A fantasy football dynasty tool with two pages:
+Home of a 12-team dynasty fantasy football league. Live at https://sborntrager.github.io/FantasyDynasty/
 
-- **NFL players** (`index.html`): dynasty ratings, 3-year Full PPR projections, season history, age curves and team situation for NFL QBs, RBs, WRs and TEs.
-- **College draft** (`draft.html`): a board of college prospects for the 2027–2029 classes with production scores.
+Today the site has the Research section:
 
-It is a plain static website. There is no server, database or API key. All data is baked into the `.js` files in `dist/`, so any static web host can serve it for free.
+- **NFL players:** dynasty ratings, 3-year Full PPR projections, season history, age curves and team situation for every NFL QB, RB, WR and TE.
+- **College draft:** production grades for 2027–2029 college prospects, with optional mock-draft capital.
 
-## Folder layout
+Sign-in and league invites are in place. League features (rosters, lineups, scoring, trades, waivers, drafts) are next.
+
+## Layout
 
 ```
-dist/            The website. This is the only folder you upload.
-  index.html       NFL players page
-  draft.html       College draft page
-  app.css          Styles
-  players.js       NFL player data snapshot
-  draft-data.js    College roster data
-  prospect-data.js College production data
-  favicon.svg      Browser tab icon
-data/            Python scripts that rebuild the data files in dist/
-netlify.toml     Settings for Netlify (publish dist/)
-.github/workflows/pages.yml   Settings for GitHub Pages (publish dist/)
+src/                 The app (React + TypeScript)
+  research/model.ts    Dynasty projection model
+  research/*.tsx       NFL players and College draft pages
+  account/, league/    Sign-in, account and league pages
+supabase/migrations/ Database schema and rules (Supabase Postgres)
+supabase/tests/      Tests for every database rule
+public/data/         Data files the site reads (generated, committed)
+data/                Python scripts that rebuild public/data and sync players
+.github/workflows/   Deploy on push; weekly data refresh; daily player sync
 ```
 
-## Put it online
+## Work on it locally
 
-Pick one. All three are free.
-
-### Option A: Netlify Drop (easiest, no account setup beyond sign-in)
-
-1. Go to https://app.netlify.com/drop and sign in.
-2. Drag the **`dist`** folder (or `FantasyDynasty-site.zip`) onto the page.
-3. Netlify gives you a link like `https://something-random.netlify.app`. You can rename it under **Site configuration → Change site name**.
-
-To update later, open the site in Netlify, go to **Deploys**, and drag the new `dist` folder onto that page.
-
-### Option B: GitHub Pages (updates automatically when you push)
-
-1. Create a new GitHub repository and push this folder to its `main` branch.
-2. In the repository, open **Settings → Pages** and set **Source** to **GitHub Actions**.
-3. The included workflow publishes `dist/` on every push. The site appears at `https://<your-username>.github.io/<repo-name>/`.
-
-On a free GitHub plan, Pages requires the repository to be public.
-
-### Option C: Cloudflare Pages
-
-1. In the Cloudflare dashboard, go to **Workers & Pages → Create → Pages → Upload assets**.
-2. Upload the `dist` folder (or `FantasyDynasty-site.zip`).
-
-## Preview it on your computer
-
-From this folder:
+Needs Node 24 and Python 3.
 
 ```bash
-python3 -m http.server 8080 --directory dist
+npm install
 ```
 
-Then open http://localhost:8080. (Double-clicking `dist/index.html` also works.)
+```bash
+npm run dev
+```
 
-## Refreshing the data
+Then open the address it prints. `npm test` runs the model and database tests (the database tests run Postgres in-process, no Docker needed); `npm run build` makes the production site in `dist/`.
 
-The data is a snapshot (NFL data as of Dec 9, 2026; college data as of Dec 12, 2026). Each script reads raw files from a cache folder you choose and writes its output into `dist/`. Read the note at the top of each script for the exact files it expects.
+## Data
 
-| Script | Reads | Writes |
+The data refreshes itself every Tuesday morning through the **Refresh data** workflow, which commits new files to `public/data` and redeploys. To run it right away, open the repo's **Actions** tab, pick **Refresh data**, and click **Run workflow**.
+
+To refresh on your own computer instead (takes several minutes and downloads about 60 MB):
+
+```bash
+python3 data/refresh.py
+```
+
+| Script | Does |
+| --- | --- |
+| `fetch_sources.py` | Downloads Sleeper players, nflverse player stats and schedules, SportsDataverse college box scores, and the mock draft board |
+| `fetch_college.py` | Downloads ESPN college stats for recent NFL entrants |
+| `build_players.py` | Writes `public/data/players.json` |
+| `build_draft.py` | Downloads ESPN college rosters and writes `public/data/draft.json` |
+| `build_prospects.py` | Writes `public/data/prospects.json` |
+
+Each player in `players.json` carries Sleeper, nflverse (GSIS), ESPN and Yahoo IDs so league rosters can be matched to ratings.
+
+## League database
+
+The league runs on a Supabase project. Its address and publishable key are in `.env`; both are public by design, and row-level security in the database decides who can read or change what. Every rule lives in `supabase/migrations/`, and the site only reads tables and calls those functions.
+
+**Accounts.** Only invited emails can create an account. People sign in with a password, or with a one-time code sent by email (first sign-in and forgotten passwords). Commissioners and site admins invite people from the League page.
+
+**Repository secrets** (Settings → Secrets and variables → Actions):
+
+| Secret | Used by | Where to find it |
 | --- | --- | --- |
-| `data/build_players.py CACHE YYYY-MM-DD` | nflverse CSVs + Sleeper `sleeper.json` | `dist/players.js` |
-| `data/fetch_college.py CACHE` | Downloads ESPN college stats for recent NFL entrants into `CACHE/espn/` | (cache only) |
-| `data/build_draft.py CACHE` | Downloads ESPN college rosters | `dist/draft-data.js` |
-| `data/build_prospects.py CACHE YYYY-MM-DD` | sportsdataverse `box-YEAR.csv` files | `dist/prospect-data.js` |
+| `SUPABASE_DB_URL` | Deploy, to apply new migrations | Supabase → Connect → Session pooler connection string, with your database password in place of `[YOUR-PASSWORD]` |
+| `SUPABASE_SECRET_KEY` | Daily player sync | Supabase → Project Settings → API Keys → Secret keys |
 
-Run `build_draft.py` before `build_prospects.py`, since the second reads the first's output. The draft page reads its dates from the data, but the NFL page's header date ("Dec 9, 2026") and its "How the model works" note are typed into `index.html` by hand, so update that text too after a refresh. Then upload `dist/` again.
+**First site admin.** In the Supabase SQL Editor, run this once with your own email:
+
+```sql
+insert into public.invites (email, site_admin) values (lower('you@example.com'), true);
+```
+
+Then in Authentication → Users → **Add user → Create new user**, enter the same email and a password with **Auto Confirm User** checked, and sign in on the site with that password.
+
+**Sign-in emails** need custom SMTP (Authentication → Emails → SMTP Settings). Supabase's built-in sender only reaches the project's own team and its templates can't be edited. Once SMTP is set, the **Confirm signup** and **Magic link** templates each need `{{ .Token }}` so the email shows the code.
+
+## Deploy
+
+Every push to `main` tests, builds, applies any new database migrations, and publishes the site to GitHub Pages. The **Sync players** workflow copies NFL players from Sleeper into the database every morning.

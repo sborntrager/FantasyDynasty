@@ -1,0 +1,40 @@
+# Rebuilds public/data from fresh public sources every Tuesday morning (after Monday
+# Night Football), commits any changes, then redeploys the site.
+name: Refresh data
+
+on:
+  schedule:
+    - cron: '0 14 * * 2'   # Tuesdays 14:00 UTC (9 or 10 a.m. Eastern)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: refresh-data
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download sources and rebuild data
+        run: python3 data/refresh.py
+      - name: Commit and redeploy if anything changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add public/data
+          if git diff --cached --quiet; then
+            echo "Data unchanged."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Refresh data $(date -u +%Y-%m-%d)"
+          git push
+          # Pushes made with the workflow token don't trigger other workflows, so start the deploy directly.
+          gh workflow run pages.yml --ref main

@@ -1,6 +1,6 @@
 """Build prospect-data.js from local copies of public datasets.
 
-Run: python3 data/build_prospects.py CACHE YYYY-MM-DD
+Run: python3 data/build_prospects.py CACHE YYYY-MM-DD (after build_draft.py)
 In CACHE, save player_box_{year}.csv from BOX_SOURCE as box-{year}.csv
 for each season in SEASONS. Optionally save DRAFT_SOURCE as draft.html.
 Use the source retrieval date for YYYY-MM-DD.
@@ -38,7 +38,7 @@ METRICS = {
     'TE': (('Receiving yards/game', .35), ('Team receiving yard share', .30),
            ('Receptions/game', .20), ('Receiving TD/game', .15)),
 }
-roster = json.loads((ROOT / 'dist/draft-data.js').read_text().split(' = ', 1)[1].strip().rstrip(';'))['rows']
+roster = json.loads((ROOT / 'public/data/draft.json').read_text())['rows']
 players = {r[0]: r for r in roster if r[4] in POSITIONS}
 history = defaultdict(dict)
 
@@ -197,6 +197,6 @@ for identity, seasons in history.items():
 assert len(grades) > 3000
 result = dict(asOf=AS_OF, years=SEASONS, players=grades, draft=draft, metrics=METRICS,
               boxSource=BOX_SOURCE, draftSource=DRAFT_SOURCE, draftDate=draft_date)
-(ROOT / 'dist/prospect-data.js').write_text('const prospectData = '+json.dumps(result, separators=(',', ':'))+';\n')
+(ROOT / 'public/data/prospects.json').write_text(json.dumps(result, separators=(',', ':')))
 print(f'{len(grades)} production grades, {len(draft)} projected picks')
 print('Jeremiah Smith 2026:', grades['5079720']['seasons'][2026], 'pick', draft.get('5079720'))

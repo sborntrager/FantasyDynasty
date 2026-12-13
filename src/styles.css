@@ -78,7 +78,7 @@ select { appearance: none; padding-right: 33px; background: var(--surface) linea
 .sectionnote { color: var(--muted); font-size: .88rem; margin-top: 7px; }
 .legend { display: flex; flex-wrap: wrap; color: var(--muted); gap: 5px 13px; font-size: .82rem; margin-block: 11px 7px; }
 canvas { display: block; width: 100%; height: clamp(205px,28vw,285px); }
-.scroll { overflow: auto; max-width: 100%; }
+.scroll { overflow: auto; max-width: 100%; position: relative; }
 table { width: 100%; border-collapse: collapse; font-size: .92rem; text-align: left; }
 th,td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { font-size: .8rem; color: var(--muted); font-weight: 650; }
@@ -129,3 +129,44 @@ details p { margin-top: 8px; }
 .prospect-detail ul { padding-left:1.25rem; margin:.5rem 0 0; }
 .prospect-detail li + li { margin-top:.5rem; }
 .prospect-detail small { display:block; }
+
+/* Account and league pages */
+.shell.narrow { max-width: 640px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.form { display: grid; gap: 14px; margin-top: 20px; }
+.form label { display: grid; gap: 5px; font-size: .85rem; color: var(--muted); }
+.form input,.form select { font-size: 1rem; color: var(--ink); }
+.form .check { display: flex; align-items: center; gap: 8px; font-size: .92rem; }
+.form .check input { width: auto; min-height: 0; margin: 0; }
+.button { min-height: 44px; border: 1px solid var(--line); border-radius: 6px; padding: 8px 16px; background: transparent; font-weight: 700; justify-self: start; white-space: nowrap; }
+.form .actions { flex-wrap: wrap; gap: 8px; }
+.button:hover:not(:disabled) { background: var(--surface); }
+.button.primary { background: var(--signal); border-color: var(--signal); color: var(--bg); }
+.button.primary:hover:not(:disabled) { background: var(--signal); filter: brightness(1.08); }
+.button.small { min-height: 36px; padding: 4px 10px; font-size: .85rem; }
+.alt { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--line); display: grid; gap: 10px; justify-items: start; }
+.error { color: #ffb4a8; margin-top: 12px; }
+.notice { margin-top: 12px; padding: 10px 12px; background: var(--surface); border-left: 2px solid var(--green); color: var(--ink); overflow-wrap: anywhere; }
+.subhead { font-size: 1.3rem; letter-spacing: -.02em; }
+.section { margin-top: 32px; }
+h3.section { margin-bottom: 4px; }
+.facts { display: grid; gap: 12px; margin: 20px 0 0; }
+.facts dt { font-size: .85rem; color: var(--muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.invite-form { grid-template-columns: minmax(0,2fr) minmax(0,1fr) auto; align-items: end; max-width: 760px; }
+.invite-form .check,.invite-form .error { grid-column: 1/-1; }
+.people td:first-child { overflow-wrap: anywhere; }
+@media(max-width: 740px) {
+  .invite-form { grid-template-columns: 1fr; }
+}
+@media(max-width: 480px) {
+  .people .when { display: none; }
+  .people th,.people td { padding-inline: 6px; }
+}
+/* Phones: the logo stands in for the name so every section link fits */
+@media(max-width: 480px) {
+  .brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media(max-width: 360px) {
+  .routes .wide { display: none; }
+}

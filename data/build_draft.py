@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 cache = Path(sys.argv[1])
+as_of = sys.argv[2]  # YYYY-MM-DD the rosters were pulled
 season = 2026
 core = f'https://sports.core.api.espn.com/v2/sports/football/leagues/college-football/seasons/{season}/types/2'
 site = 'https://site.api.espn.com/apis/site/v2/sports/football/college-football'
@@ -89,7 +90,8 @@ for identity, subdivision, school, rows, ok in results:
 
 rows = sorted(players.values(), key=lambda row: (row[1].casefold(), row[2]))
 assert len(rows) > 5000 and all(any(row[6] == y for row in rows) for y in (2027,2028,2029))
-metadata = dict(season=season, date='Dec 9, 2026', schools=dict(covered), unavailable=missing)
-out = Path(__file__).resolve().parents[1] / 'dist' / 'draft-data.js'
-out.write_text('const draftData = ' + json.dumps(dict(rows=rows, **metadata), separators=(',', ':')) + ';\n')
+metadata = dict(season=season, asOf=as_of, schools=dict(covered), unavailable=missing)
+out = Path(__file__).resolve().parents[1] / 'public' / 'data' / 'draft.json'
+out.parent.mkdir(parents=True, exist_ok=True)
+out.write_text(json.dumps(dict(rows=rows, **metadata), separators=(',', ':')))
 print(f'{len(rows)} unique players | {dict(covered)} | {len(missing)} unavailable | {Counter(r[6] for r in rows)}')

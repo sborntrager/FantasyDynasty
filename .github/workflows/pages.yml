@@ -1,4 +1,4 @@
-# Publishes the dist/ folder to GitHub Pages on every push to main.
+# On every push to main: test, build, apply new database migrations, then publish the site to GitHub Pages.
 name: Deploy site
 
 on:
@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false  # never stop a deploy halfway through a database change
 
 jobs:
   deploy:
@@ -23,6 +23,20 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      # Runs only migrations the database hasn't seen yet, before the site that needs them goes live.
+      - name: Apply database changes
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          test -n "$SUPABASE_DB_URL" || { echo "::error::Add the SUPABASE_DB_URL repository secret (see README)."; exit 1; }
+          npx --yes supabase@3.6.0 db push --remote="$SUPABASE_DB_URL" --yes
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

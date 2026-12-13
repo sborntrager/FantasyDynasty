@@ -1,0 +1,22 @@
+# Copies NFL offensive players from Sleeper into the league database every morning.
+# The daily request also keeps the free Supabase project from pausing for inactivity.
+name: Sync players
+
+on:
+  schedule:
+    - cron: '0 11 * * *'   # daily 11:00 UTC (6 or 7 a.m. Eastern)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Sync players from Sleeper
+        env:
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: python3 data/sync_players.py

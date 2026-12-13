@@ -13,3 +13,8 @@ __pycache__/
 
 # Local editor/preview settings
 .claude/
+
+# Build output and installed packages
+dist/
+node_modules/
+supabase/.temp/
