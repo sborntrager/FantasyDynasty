@@ -1,0 +1,238 @@
+// Local test backend: try the league pages without touching the real Supabase project.
+//
+// Open the dev server with ?fake (http://localhost:5173/?fake). The real migrations run in an in-browser
+// Postgres (PGlite), and the site's Auth and Data API requests are answered from it, so row-level security
+// and every database rule apply as they do live. The data resets on each page load.
+//
+// Accounts: admin@example.com (site admin), commish@example.com, co@example.com, manager1@example.com
+// through manager9@example.com. Any password works; emailed codes are 123456. newbie@example.com is invited
+// but has no account yet.
+import { PGlite, type Transaction } from '@electric-sql/pglite';
+import type { PlayerSnapshot } from '../src/data';
+import { rankPlayers } from '../src/research/model';
+import { MIGRATIONS, SUPABASE_STUB } from '../supabase/local';
+
+const PROJECT = import.meta.env.VITE_SUPABASE_URL as string;
+const CODE = '123456';
+const realFetch = window.fetch.bind(window);
+const userId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+const db = new PGlite();
+const ready = setUp();
+
+async function setUp() {
+  await db.exec(SUPABASE_STUB);
+  for (const sql of MIGRATIONS) await db.exec(sql);
+
+  const snapshot: PlayerSnapshot = await (await realFetch(`${import.meta.env.BASE_URL}data/players.json`)).json();
+  // Research data has ages, not birthdays; January 1 of the matching year is close enough here.
+  await db.query(`insert into public.players (id, gsis_id, espn_id, yahoo_id, name, position, nfl_team, birth_date, active)
+    select id, gsis_id, espn_id, yahoo_id, name, position, nfl_team, birth_date, true from jsonb_to_recordset($1::jsonb)
+      as r(id text, gsis_id text, espn_id text, yahoo_id text, name text, position text, nfl_team text, birth_date date)`,
+  [JSON.stringify(snapshot.players.map(p => ({ id: p.id, gsis_id: p.gsis, espn_id: p.espn, yahoo_id: p.yahoo, name: p.n, position: p.p,
+    nfl_team: p.t, birth_date: `${new Date().getFullYear() - p.age}-01-01` })))]);
+
+  const people: [string, string | null, boolean, string][] = [
+    ['admin@example.com', null, true, 'IT'],
+    ['commish@example.com', 'commissioner', false, 'Commish'],
+    ['co@example.com', 'co_commissioner', false, 'Co'],
+    ...Array.from({ length: 9 }, (_, i): [string, string, boolean, string] => [`manager${i + 1}@example.com`, 'manager', false, `Manager ${i + 1}`]),
+  ];
+  for (const [i, [email, role, admin, name]] of people.entries()) {
+    await db.query(`insert into public.invites (email, league_id, role, site_admin) values ($1, case when $2::league_role is null then null else 1 end, $2, $3)`, [email, role, admin]);
+    await db.transaction(async tx => {
+      await tx.exec('set local role supabase_auth_admin');
+      await tx.query('insert into auth.users (id, email) values ($1, $2)', [userId(i + 1), email]);
+    });
+    await db.query('update public.members set display_name = $2, team_id = case when $3 > 0 then $3 end where user_id = $1', [userId(i + 1), name, i]);
+  }
+  await db.exec(`
+    update public.teams set name = 'Hard Knocks' where id = 1;
+    update public.teams set name = 'Waiver Wire Warriors' where id = 2;
+    insert into public.invites (email, league_id, role) values ('newbie@example.com', 1, 'manager');
+    insert into public.job_runs (job, detail) values ('player sync', '{"players": 708, "changed": 12}');`);
+
+  // Deal the top 168 rated players round-robin: 14 per team.
+  const ranked = rankPlayers(snapshot.players).slice(0, 168);
+  await db.query(`insert into public.roster_spots (league_id, player_id, team_id)
+    select 1, id, 1 + (n - 1) % 12 from unnest($1::text[]) with ordinality as r(id, n)`, [ranked.map(r => r.p.id)]);
+}
+
+// Auth ------------------------------------------------------------------------------------------
+
+type Account = { id: string; email: string };
+
+const encode = (value: object) => btoa(JSON.stringify(value)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+const authUser = (a: Account) => ({ id: a.id, aud: 'authenticated', role: 'authenticated', email: a.email,
+  app_metadata: { provider: 'email' }, user_metadata: {}, created_at: '2026-12-01T00:00:00Z' });
+function session(a: Account) {
+  const expires = Math.floor(Date.now() / 1000) + 3600;
+  return { access_token: `${encode({ alg: 'none' })}.${encode({ sub: a.id, email: a.email, role: 'authenticated', exp: expires })}.fake`,
+    token_type: 'bearer', expires_in: 3600, expires_at: expires, refresh_token: a.id, user: authUser(a) };
+}
+
+/** The signed-in account's ID from a fake access token, or null for visitors. */
+function caller(request: Request) {
+  const token = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
+  if (!token.endsWith('.fake')) return null;
+  return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub as string;
+}
+
+async function account(where: 'id' | 'email', value: string) {
+  const { rows } = await db.query<Account>(`select id, email from auth.users where ${where === 'id' ? 'id = $1::uuid' : 'lower(email) = lower($1)'}`, [value]);
+  return rows[0] as Account | undefined;
+}
+
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
+const authError = (status: number, code: string, msg: string) => json({ code: status, error_code: code, msg }, status);
+
+async function auth(path: string, url: URL, request: Request, body: Record<string, string>) {
+  if (path === 'token') {
+    const found = url.searchParams.get('grant_type') === 'refresh_token' ? await account('id', body.refresh_token) : await account('email', body.email);
+    return found ? json(session(found)) : authError(400, 'invalid_credentials', 'Invalid login credentials');
+  }
+  if (path === 'otp') {
+    if (await account('email', body.email)) return json({});
+    try {
+      await db.transaction(async tx => {
+        await tx.exec('set local role supabase_auth_admin');
+        await tx.query('insert into auth.users (email) values (lower($1))', [body.email]);
+      });
+      return json({});
+    } catch {
+      return authError(500, 'unexpected_failure', 'Database error saving new user');
+    }
+  }
+  if (path === 'verify') {
+    const found = await account('email', body.email);
+    return found && body.token === CODE ? json(session(found)) : authError(403, 'otp_expired', 'Token has expired or is invalid');
+  }
+  if (path === 'user') {
+    const found = await account('id', caller(request) ?? '00000000-0000-0000-0000-000000000000');
+    return found ? json(authUser(found)) : authError(401, 'bad_jwt', 'Invalid token');
+  }
+  if (path === 'logout') return new Response(null, { status: 204 });
+  return authError(404, 'not_found', `The local test backend doesn't handle /auth/v1/${path}`);
+}
+
+// Data API --------------------------------------------------------------------------------------
+
+const ident = (name: string) => {
+  if (!/^[a-z_][a-z0-9_]*$/.test(name)) throw Object.assign(new Error(`Unsupported name: ${name}`), { code: 'PGRST100' });
+  return `"${name}"`;
+};
+const COMPARE: Record<string, string> = { eq: '=', neq: '<>', gt: '>', gte: '>=', lt: '<', lte: '<=' };
+
+function filters(params: URLSearchParams, values: unknown[]) {
+  const where: string[] = [];
+  for (const [key, raw] of params) {
+    if (['select', 'order', 'limit', 'offset'].includes(key)) continue;
+    const [op, ...rest] = raw.split('.');
+    const value = rest.join('.');
+    const column = ident(key);
+    if (op in COMPARE) {
+      values.push(value);
+      where.push(`${column} ${COMPARE[op]} $${values.length}`);
+    } else if (op === 'is' && ['null', 'true', 'false'].includes(value)) {
+      where.push(`${column} is ${value}`);
+    } else if (op === 'in') {
+      values.push(value.replace(/^\(|\)$/g, ''));
+      where.push(`${column}::text = any(string_to_array($${values.length}, ','))`);
+    } else if (op === 'ilike') {
+      values.push(value.replace(/\*/g, '%'));
+      where.push(`${column} ilike $${values.length}`);
+    } else {
+      throw Object.assign(new Error(`The local test backend doesn't support the filter ${key}=${raw}`), { code: 'PGRST100' });
+    }
+  }
+  return where.length ? ` where ${where.join(' and ')}` : '';
+}
+
+async function select(tx: Transaction, table: string, params: URLSearchParams, request: Request) {
+  const values: unknown[] = [];
+  const columns = (params.get('select') ?? '*') === '*' ? '*' : params.get('select')!.split(',').map(c => ident(c.trim())).join(', ');
+  const from = ` from public.${ident(table)}${filters(params, values)}`;
+  const order = params.get('order')?.split(',').map(part => {
+    const [column, direction = 'asc', nulls] = part.split('.');
+    return `${ident(column)} ${direction === 'desc' ? 'desc' : 'asc'}${nulls === 'nullsfirst' ? ' nulls first' : nulls === 'nullslast' ? ' nulls last' : ''}`;
+  }).join(', ');
+  const limit = Number(params.get('limit') ?? 1000);
+  const offset = Number(params.get('offset') ?? 0);
+  const { rows } = await tx.query<{ rows: Record<string, unknown>[] }>(
+    `select coalesce(json_agg(q), '[]') as rows from (select ${columns}${from}${order ? ` order by ${order}` : ''} limit ${limit} offset ${offset}) q`, values);
+  const result = rows[0].rows;
+  const total = request.headers.get('prefer')?.includes('count=exact')
+    ? (await tx.query<{ n: number }>(`select count(*)::int as n${from}`, values)).rows[0].n : '*';
+  const range = { 'content-range': `${result.length ? `${offset}-${offset + result.length - 1}` : '*'}/${total}` };
+  if (request.headers.get('accept')?.includes('vnd.pgrst.object')) {
+    return result.length === 1 ? json(result[0], 200, range)
+      : json({ code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned', details: null, hint: null }, 406);
+  }
+  return json(result, 200, range);
+}
+
+async function rpc(tx: Transaction, name: string, args: Record<string, unknown>) {
+  const { rows } = await tx.query<{ names: string[] | null; types: string[]; returns: string }>(`
+    select p.proargnames as names, array(select format_type(t, null) from unnest(p.proargtypes::oid[]) t) as types,
+           format_type(p.prorettype, null) as returns
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = $1`, [name]);
+  if (!rows.length) return json({ code: 'PGRST202', message: `Could not find the function public.${name}`, details: null, hint: null }, 404);
+  const { names, types, returns } = rows[0];
+  const values: unknown[] = [];
+  const parts = Object.entries(args).map(([key, value]) => {
+    const type = types[(names ?? []).indexOf(key)];
+    if (!type) throw Object.assign(new Error(`public.${name} has no argument ${key}`), { code: 'PGRST202' });
+    if (type === 'jsonb' || type === 'json') {
+      values.push(JSON.stringify(value));
+      return `${ident(key)} => $${values.length}::jsonb`;
+    }
+    if (type.endsWith('[]')) {
+      values.push(JSON.stringify(value ?? []));
+      return `${ident(key)} => array(select jsonb_array_elements_text($${values.length}::jsonb))::${type}`;
+    }
+    values.push(value === null || value === undefined ? null : String(value));
+    return `${ident(key)} => $${values.length}::${type}`;
+  });
+  const call = `public.${ident(name)}(${parts.join(', ')})`;
+  if (returns === 'void') {
+    await tx.query(`select ${call}`, values);
+    return new Response(null, { status: 204 });
+  }
+  return json((await tx.query<{ r: unknown }>(`select to_json(${call}) as r`, values)).rows[0].r);
+}
+
+function dataError(error: unknown, signedIn: boolean) {
+  const { code = 'XX000', message = String(error) } = error as { code?: string; message?: string };
+  const status = code === '42501' ? (signedIn ? 403 : 401) : code === 'P0002' ? 404 : code === '23505' ? 409 : 400;
+  return json({ code, message, details: null, hint: null }, status);
+}
+
+// Every request to the Supabase project goes to the local database instead.
+window.fetch = async (input, init) => {
+  const request = new Request(input, init);
+  if (!request.url.startsWith(PROJECT)) return realFetch(input, init);
+  await ready;
+  const url = new URL(request.url);
+  const text = ['GET', 'HEAD'].includes(request.method) ? '' : await request.text();
+  const body = text ? JSON.parse(text) : {};
+  const [, area, version, ...path] = url.pathname.split('/');
+  if (area === 'auth' && version === 'v1') return auth(path.join('/'), url, request, body);
+  if (area !== 'rest' || version !== 'v1') return json({ message: `The local test backend doesn't handle ${url.pathname}` }, 404);
+
+  const user = caller(request);
+  try {
+    return await db.transaction(async tx => {
+      await tx.query(`select set_config('request.jwt.claim.sub', $1, true)`, [user ?? '']);
+      await tx.exec(`set local role ${user ? 'authenticated' : 'anon'}`);
+      if (path[0] === 'rpc' && request.method === 'POST') return rpc(tx, path[1], body);
+      if (path.length === 1 && request.method === 'GET') return select(tx, path[0], url.searchParams, request);
+      return json({ code: 'PGRST100', message: `The local test backend doesn't handle ${request.method} ${url.pathname}`, details: null, hint: null }, 400);
+    });
+  } catch (error) {
+    return dataError(error, !!user);
+  }
+};
+
+await ready;
+console.info('Local test backend ready. Sign in as commish@example.com with any password.');

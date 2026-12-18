@@ -7,7 +7,7 @@ Today the site has the Research section:
 - **NFL players:** dynasty ratings, 3-year Full PPR projections, season history, age curves and team situation for every NFL QB, RB, WR and TE.
 - **College draft:** production grades for 2027–2029 college prospects, with optional mock-draft capital.
 
-Sign-in and league invites are in place. League features (rosters, lineups, scoring, trades, waivers, drafts) are next.
+The League section has teams, rosters, player search, league settings, members and invites. Transactions (free agents, waivers, trades) are next.
 
 ## Layout
 
@@ -18,6 +18,7 @@ src/                 The app (React + TypeScript)
   account/, league/    Sign-in, account and league pages
 supabase/migrations/ Database schema and rules (Supabase Postgres)
 supabase/tests/      Tests for every database rule
+dev/fake-backend.ts  Local test backend for trying league pages in the browser
 public/data/         Data files the site reads (generated, committed)
 data/                Python scripts that rebuild public/data and sync players
 .github/workflows/   Deploy on push; weekly data refresh; daily player sync
@@ -35,7 +36,9 @@ npm install
 npm run dev
 ```
 
-Then open the address it prints. `npm test` runs the model and database tests (the database tests run Postgres in-process, no Docker needed); `npm run build` makes the production site in `dist/`.
+Then open the address it prints. To try the league pages without touching the real database, add `?fake` (http://localhost:5173/?fake): the real migrations run in the browser with 12 test teams. Sign in as `commish@example.com` with any password; the other test accounts are listed at the top of `dev/fake-backend.ts`.
+
+`npm test` runs the model and database tests (the database tests run Postgres in-process, no Docker needed); `npm run build` makes the production site in `dist/`.
 
 ## Data
 

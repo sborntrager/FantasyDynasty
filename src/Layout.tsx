@@ -1,21 +1,47 @@
 import { Suspense } from 'react';
-import { NavLink, Outlet, ScrollRestoration, useRouteError } from 'react-router';
+import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useRouteError } from 'react-router';
 import { useAuth } from './auth';
 
+/** A top-level section link, highlighted anywhere inside its section. */
+function Section({ to, active, children }: { to: string; active: boolean; children: string }) {
+  return <Link to={to} aria-current={active ? 'page' : undefined}>{children}</Link>;
+}
+
 function Header() {
-  const { session, access } = useAuth();
+  const { session, access, inLeague } = useAuth();
+  const { pathname } = useLocation();
+  const myTeam = access.teamId ? `/team/${access.teamId}` : '/team';
+  const research = pathname.startsWith('/research');
   return (
     <header className="top">
-      <nav>
-        <strong className="brand"><span>Dynasty Outlook</span></strong>
-        <div className="routes">
-          <NavLink to="/research/nfl"><span>NFL<span className="wide"> players</span></span></NavLink>
-          <NavLink to="/research/college"><span>College<span className="wide"> draft</span></span></NavLink>
-          {session && (access.role || access.siteAdmin) && <NavLink to="/league/members">League</NavLink>}
+      <nav aria-label="Site">
+        <Link className="brand" to="/"><span>{inLeague && access.leagueName ? access.leagueName : 'Dynasty Outlook'}</span></Link>
+        {inLeague ? (
+          // On phones this row becomes a tab bar along the bottom of the screen.
+          <div className="routes sections">
+            <Section to={myTeam} active={pathname === myTeam}>My team</Section>
+            <Section to="/league" active={pathname.startsWith('/league') || (pathname.startsWith('/team') && pathname !== myTeam)}>League</Section>
+            <Section to="/players" active={pathname.startsWith('/players')}>Players</Section>
+            <Section to="/research/nfl" active={research}>Research</Section>
+          </div>
+        ) : (
+          <div className="routes"><Section to="/research/nfl" active={research}>Research</Section></div>
+        )}
+        <div className="routes account">
           <NavLink to={session ? '/account' : '/sign-in'}>{session ? 'Account' : 'Sign in'}</NavLink>
         </div>
       </nav>
     </header>
+  );
+}
+
+/** NFL players and College draft tabs at the top of the Research pages. */
+export function ResearchTabs() {
+  return (
+    <nav className="subtabs" aria-label="Research">
+      <NavLink to="/research/nfl">NFL players</NavLink>
+      <NavLink to="/research/college">College draft</NavLink>
+    </nav>
   );
 }
 

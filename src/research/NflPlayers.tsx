@@ -1,12 +1,12 @@
 import { use, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
+import { useAuth } from '../auth';
 import { formatDate, loadJson, type NflPlayer, type PlayerSnapshot } from '../data';
+import { ResearchTabs } from '../Layout';
+import { supabase } from '../supabase';
 import { ageIndex, FORECAST_YEARS, model, MODEL_SEASON, rankPlayers, SETTINGS, type ModelResult, type Scenario } from './model';
 import { Chart, COLORS, type ChartData } from './Chart';
 
-// "Roster" shows this fixed list from the original site until league rosters exist (Phase 1).
-const ROSTER_NAMES = new Set(['Fernando Mendoza', 'Zach Charbonnet', 'Kenneth Walker III', 'Carnell Tate',
-  'Christian Watson', 'Denzel Boston', 'Travis Kelce', 'Anthony Gould', 'J.J. McCarthy']);
 const DEFAULT_PLAYER = 'Fernando Mendoza';
 const FILTERS = ['Roster', 'All', 'QB', 'RB', 'WR', 'TE'] as const;
 const VIEWS = [['Projection', 'Forecast'], ['Season history', 'History'], ['Age curve', 'Age curve'], ['Team', 'Team']] as const;
@@ -84,7 +84,21 @@ export function NflPlayers() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [filter, setFilter] = useState<Filter>('Roster');
+  // "Roster" is the signed-in manager's team; everyone else starts on All.
+  const { access } = useAuth();
+  const [myRoster, setMyRoster] = useState<{ team: number; ids: Set<string> } | null>(null);
+  useEffect(() => {
+    if (!access.teamId) return;
+    let current = true;
+    supabase.from('roster_spots').select('player_id').eq('team_id', access.teamId).then(({ data }) => {
+      if (current && data) setMyRoster({ team: access.teamId!, ids: new Set(data.map(r => r.player_id)) });
+    });
+    return () => { current = false; };
+  }, [access.teamId]);
+  const roster = myRoster && myRoster.team === access.teamId ? myRoster.ids : null;
+  const filters = FILTERS.filter(f => f !== 'Roster' || roster);
+  const [filterChoice, setFilter] = useState<Filter | null>(null);
+  const filter: Filter = filterChoice && filters.includes(filterChoice) ? filterChoice : roster ? 'Roster' : 'All';
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
 
@@ -107,7 +121,7 @@ export function NflPlayers() {
 
   const q = query.trim().toLowerCase();
   const rows = ranked.filter(({ p }) =>
-    (filter === 'All' || filter === p.p || (filter === 'Roster' && ROSTER_NAMES.has(p.n)))
+    (filter === 'All' || filter === p.p || (filter === 'Roster' && !!roster?.has(p.id)))
     && (p.n + ' ' + p.t).toLowerCase().includes(q));
   const offset = page * PAGE_SIZE;
 
@@ -150,7 +164,8 @@ export function NflPlayers() {
 
   return (
     <main className="shell nfl" data-screen={screen}>
-      <title>Dynasty Outlook</title>
+      <title>NFL players · Dynasty Outlook</title>
+      <ResearchTabs />
       <div className="heading"><h1>NFL players</h1><small>Full PPR<br />{formatDate(snapshot.asOf)}</small></div>
       <div className="layout" data-screen={screen}>
         <aside className="board" aria-label="NFL player list">
@@ -161,7 +176,7 @@ export function NflPlayers() {
               setQuery(e.target.value);
             }} />
           <div className="controls" ref={filtersRef} aria-label="Player filters">
-            {FILTERS.map(f => (
+            {filters.map(f => (
               <button type="button" key={f} aria-pressed={f === filter} onClick={() => { setFilter(f); setPage(0); }}>{f}</button>
             ))}
           </div>

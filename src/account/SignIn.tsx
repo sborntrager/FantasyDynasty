@@ -15,7 +15,7 @@ export function SignIn() {
   const [error, setError] = useState('');
 
   if (ready && session) {
-    return <Navigate to={location.state?.from ?? '/account'} replace state={viaCode ? { viaCode } : undefined} />;
+    return viaCode ? <Navigate to="/account" replace state={{ viaCode }} /> : <Navigate to={location.state?.from ?? '/'} replace />;
   }
 
   const run = async (action: () => Promise<void>) => {

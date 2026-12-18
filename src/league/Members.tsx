@@ -1,16 +1,16 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Navigate } from 'react-router';
+import { useState, type FormEvent } from 'react';
 import { errorText, useAuth, type Access } from '../auth';
 import { ROLE_NAMES, supabase, type LeagueRole } from '../supabase';
+import { loadMembers, loadTeams, memberName, rows, useLoad, type Member, type Team } from './data';
 
-type Member = { user_id: string; email: string; role: LeagueRole; joined_at: string };
 type Invite = { email: string; role: LeagueRole | null; site_admin: boolean; created_at: string };
 type Admin = { user_id: string; email: string };
-type Data = { members: Member[]; invites: Invite[]; admins: Admin[] };
+type JobRun = { job: string; finished_at: string; detail: Record<string, unknown> };
 
 const ROLE_ORDER: LeagueRole[] = ['commissioner', 'co_commissioner', 'manager'];
 const SIGN_IN_LINK = `${location.origin}${location.pathname}#/sign-in`;
 const day = (timestamp: string) => new Date(timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const when = (timestamp: string) => new Date(timestamp).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 function inviteRole(invite: Invite) {
   return [invite.role && ROLE_NAMES[invite.role], invite.site_admin && 'Site admin'].filter(Boolean).join(' · ');
@@ -56,103 +56,141 @@ function InviteForm({ access, onInvited }: { access: Access; onInvited: (email: 
   );
 }
 
+function MemberRow({ member, teams, members, me, access, canManage, onChanged }: {
+  member: Member; teams: Team[]; members: Member[]; me: string; access: Access; canManage: boolean; onChanged: (error?: string) => void;
+}) {
+  const isMe = member.user_id === me;
+  const canSetRole = (access.siteAdmin || access.role === 'commissioner') && (!isMe || access.siteAdmin);
+  const canRemove = canManage && !isMe && member.role !== 'commissioner'
+    && (member.role !== 'co_commissioner' || access.siteAdmin || access.role === 'commissioner');
+  const managerOf = (team: number) => members.find(m => m.team_id === team);
+
+  const act = (fn: string, args: Record<string, unknown>) =>
+    supabase.rpc(fn, args).then(({ error }) => onChanged(error ? errorText(error) : undefined));
+  const setRole = (role: LeagueRole) => {
+    const handover = role === 'commissioner' && access.role === 'commissioner' && !access.siteAdmin;
+    if (!handover || confirm(`Make ${memberName(member)} commissioner? You’ll become a manager.`)) act('set_member_role', { member: member.user_id, new_role: role });
+    else onChanged();
+  };
+
+  return (
+    <tr>
+      <td><span className="strong">{memberName(member)}</span>{isMe && ' (you)'}<small className="school-division">{member.email}</small></td>
+      <td>
+        {canSetRole ? (
+          <select aria-label={`Role for ${memberName(member)}`} value={member.role} onChange={e => setRole(e.target.value as LeagueRole)}>
+            {ROLE_ORDER.map(r => <option key={r} value={r}>{ROLE_NAMES[r]}</option>)}
+          </select>
+        ) : ROLE_NAMES[member.role]}
+      </td>
+      <td>
+        {canManage ? (
+          <select aria-label={`Team for ${memberName(member)}`} value={member.team_id ?? ''}
+            onChange={e => e.target.value ? act('set_team_manager', { team: Number(e.target.value), manager: member.user_id })
+              : act('set_team_manager', { team: member.team_id, manager: null })}>
+            <option value="">No team</option>
+            {teams.map(t => {
+              const current = managerOf(t.id);
+              return <option key={t.id} value={t.id}>{t.name}{current && current.user_id !== member.user_id ? ` (now ${memberName(current)})` : ''}</option>;
+            })}
+          </select>
+        ) : teams.find(t => t.id === member.team_id)?.name ?? '—'}
+      </td>
+      <td className="num when">{day(member.joined_at)}</td>
+      {canManage && (
+        <td className="num">
+          {canRemove && <button type="button" className="button small"
+            onClick={() => confirm(`Remove ${memberName(member)} from the league? Their team stays, without a manager.`) && act('remove_member', { member: member.user_id })}>Remove</button>}
+        </td>
+      )}
+    </tr>
+  );
+}
+
 export function Members() {
-  const { ready, session, access, canManage, reloadAccess } = useAuth();
-  const [data, setData] = useState<Data | null>(null);
-  const [loadError, setLoadError] = useState('');
-  const [version, setVersion] = useState(0);
+  const { session, access, canManage, reloadAccess } = useAuth();
+  const { data, error: loadError, reload } = useLoad(() => Promise.all([
+    loadMembers(), loadTeams(),
+    rows<Invite[]>(supabase.from('invites').select('email, role, site_admin, created_at').is('accepted_at', null).order('created_at')),
+    rows<Admin[]>(supabase.from('site_admins').select('user_id, email').order('created_at')),
+    rows<JobRun[]>(supabase.from('job_runs').select('job, finished_at, detail').order('job')),
+  ]), []);
   const [invited, setInvited] = useState('');
-  const [removeError, setRemoveError] = useState('');
-  const user = session?.user.id;
+  const [actionError, setActionError] = useState('');
+  const me = session!.user.id;
 
-  useEffect(() => {
-    if (!user) return;
-    let current = true;
-    Promise.all([
-      supabase.from('members').select('user_id, email, role, joined_at').order('joined_at'),
-      supabase.from('invites').select('email, role, site_admin, created_at').is('accepted_at', null).order('created_at'),
-      supabase.from('site_admins').select('user_id, email').order('created_at'),
-    ]).then(([members, invites, admins]) => {
-      if (!current) return;
-      const error = members.error ?? invites.error ?? admins.error;
-      if (error) setLoadError(errorText(error));
-      else setData({ members: members.data ?? [], invites: invites.data ?? [], admins: admins.data ?? [] });
-    });
-    return () => { current = false; };
-  }, [user, version]);
-
-  if (!ready) return <main className="shell"><p>Loading…</p></main>;
-  if (!session) return <Navigate to="/sign-in" replace state={{ from: '/league/members' }} />;
-  if (!access.role && !access.siteAdmin) {
-    return <main className="shell narrow"><h1>League members</h1><p className="sectionnote">You’re signed in, but you’re not part of the league yet.</p></main>;
-  }
-
-  const reload = () => { setVersion(v => v + 1); reloadAccess(); };
-  const remove = async (email: string) => {
-    setRemoveError('');
+  const changed = (error?: string) => {
+    setActionError(error ?? '');
+    reload();
+    reloadAccess();
+  };
+  const removeInvite = async (email: string) => {
     if (email === invited) setInvited('');
     const { error } = await supabase.rpc('remove_invite', { invite_email: email });
-    if (error) setRemoveError(errorText(error));
-    reload();
+    changed(error ? errorText(error) : undefined);
   };
-  const members = data ? [...data.members].sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role)) : [];
+
+  if (loadError) return <main className="shell"><p className="error" role="alert">{loadError}</p></main>;
+  if (!data) return <main className="shell"><p>Loading…</p></main>;
+  const [unsorted, teams, invites, admins, jobs] = data;
+  const members = [...unsorted].sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role) || memberName(a).localeCompare(memberName(b)));
 
   return (
     <main className="shell">
-      <title>League members · Dynasty Outlook</title>
-      <div className="heading"><h1>League members</h1></div>
-      {loadError && <p className="error" role="alert">{loadError}</p>}
-      {!data && !loadError && <p>Loading…</p>}
-      {data && (
-        <>
+      <title>League members</title>
+      <div className="heading"><h1>Members</h1><small>{members.length} in the league</small></div>
+      <div className="scroll">
+        <table className="people members" aria-label="League members">
+          <thead><tr>
+            <th scope="col">Member</th><th scope="col">Role</th><th scope="col">Team</th><th scope="col" className="when">Joined</th>
+            {canManage && <th scope="col"><span className="visually-hidden">Remove</span></th>}
+          </tr></thead>
+          <tbody>
+            {members.map(m => <MemberRow key={m.user_id} member={m} teams={teams} members={members} me={me} access={access} canManage={canManage} onChanged={changed} />)}
+            {!members.length && <tr><td colSpan={5}>No one has joined yet.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      {actionError && <p className="error" role="alert">{actionError}</p>}
+
+      {canManage && (
+        <section className="section" aria-labelledby="invites">
+          <h2 className="subhead" id="invites">Invite someone</h2>
+          <p className="sectionnote">Only invited emails can create an account.</p>
+          <InviteForm access={access} onInvited={email => { setInvited(email); changed(); }} />
+          {invited && (
+            <p className="notice" role="status">
+              Invited {invited}. Send them this link and tell them to choose “Email me a sign-in code”: <a href={SIGN_IN_LINK}>{SIGN_IN_LINK}</a>
+            </p>
+          )}
+          <h3 className="section">Pending invites</h3>
           <div className="scroll">
-            <table className="people" aria-label="League members">
-              <thead><tr><th scope="col">Email</th><th scope="col">Role</th><th scope="col" className="when">Joined</th></tr></thead>
+            <table className="people" aria-label="Pending invites">
+              <thead><tr><th scope="col">Email</th><th scope="col">Role</th><th scope="col" className="when">Invited</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
               <tbody>
-                {members.map(m => (
-                  <tr key={m.user_id}><td>{m.email}{m.user_id === user && ' (you)'}</td><td>{ROLE_NAMES[m.role]}</td><td className="num when">{day(m.joined_at)}</td></tr>
+                {invites.map(i => (
+                  <tr key={i.email}>
+                    <td>{i.email}</td><td>{inviteRole(i)}</td><td className="num when">{day(i.created_at)}</td>
+                    <td className="num"><button type="button" className="button small" onClick={() => removeInvite(i.email)}>Remove</button></td>
+                  </tr>
                 ))}
-                {!members.length && <tr><td colSpan={3}>No one has joined yet.</td></tr>}
+                {!invites.length && <tr><td colSpan={4}>No pending invites.</td></tr>}
               </tbody>
             </table>
           </div>
+        </section>
+      )}
 
-          {data.admins.length > 0 && access.siteAdmin && (
-            <section className="section" aria-labelledby="admins">
-              <h2 className="subhead" id="admins">Site admins</h2>
-              <p className="sectionnote">{data.admins.map(a => a.email).join(', ')}</p>
-            </section>
-          )}
-
-          {canManage && (
-            <section className="section" aria-labelledby="invites">
-              <h2 className="subhead" id="invites">Invite someone</h2>
-              <p className="sectionnote">Only invited emails can create an account.</p>
-              <InviteForm access={access} onInvited={email => { setInvited(email); reload(); }} />
-              {invited && (
-                <p className="notice" role="status">
-                  Invited {invited}. Send them this link and tell them to choose “Email me a sign-in code”: <a href={SIGN_IN_LINK}>{SIGN_IN_LINK}</a>
-                </p>
-              )}
-              <h3 className="section">Pending invites</h3>
-              <div className="scroll">
-                <table className="people" aria-label="Pending invites">
-                  <thead><tr><th scope="col">Email</th><th scope="col">Role</th><th scope="col" className="when">Invited</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
-                  <tbody>
-                    {data.invites.map(i => (
-                      <tr key={i.email}>
-                        <td>{i.email}</td><td>{inviteRole(i)}</td><td className="num when">{day(i.created_at)}</td>
-                        <td className="num"><button type="button" className="button small" onClick={() => remove(i.email)}>Remove</button></td>
-                      </tr>
-                    ))}
-                    {!data.invites.length && <tr><td colSpan={4}>No pending invites.</td></tr>}
-                  </tbody>
-                </table>
-              </div>
-              {removeError && <p className="error" role="alert">{removeError}</p>}
-            </section>
-          )}
-        </>
+      {access.siteAdmin && (
+        <section className="section" aria-labelledby="system">
+          <h2 className="subhead" id="system">Site admin</h2>
+          <p className="sectionnote">Site admins: {admins.map(a => a.email).join(', ')}</p>
+          <p className="sectionnote">
+            {jobs.length ? jobs.map(j => `${j.job === 'player sync' ? 'Player sync' : j.job} last ran ${when(j.finished_at)}`
+              + (j.detail.players ? ` (${j.detail.players} players, ${j.detail.changed} changed)` : '')).join(' · ')
+              : 'The player sync hasn’t reported a run yet. It runs every morning.'}
+          </p>
+        </section>
       )}
     </main>
   );

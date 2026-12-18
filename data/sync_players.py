@@ -64,13 +64,16 @@ def main():
         return
 
     key = os.environ['SUPABASE_SECRET_KEY']
-    changed = 0
-    for start in range(0, len(players), CHUNK):
-        body = json.dumps({'rows': players[start:start + CHUNK]}).encode()
-        request = urllib.request.Request(f'{project_url()}/rest/v1/rpc/sync_players', data=body, method='POST', headers={
-            'apikey': key, 'Content-Type': 'application/json', 'User-Agent': AGENT})
+
+    def call(function, payload):
+        request = urllib.request.Request(f'{project_url()}/rest/v1/rpc/{function}', data=json.dumps(payload).encode(),
+                                         method='POST', headers={'apikey': key, 'Content-Type': 'application/json', 'User-Agent': AGENT})
         with urllib.request.urlopen(request, timeout=120) as response:
-            changed += json.load(response)
+            body = response.read()
+        return json.loads(body) if body else None
+
+    changed = sum(call('sync_players', {'rows': players[start:start + CHUNK]}) for start in range(0, len(players), CHUNK))
+    call('record_job_run', {'job': 'player sync', 'detail': {'players': len(players), 'changed': changed}})
     print(f'{changed} players added or changed')
 
 

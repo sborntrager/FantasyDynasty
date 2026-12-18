@@ -1,71 +1,16 @@
-import { PGlite, type Transaction } from '@electric-sql/pglite';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createDb, type Db } from './db';
 
-// Runs the real migrations in an in-process Postgres, with stand-ins for the parts Supabase provides:
-// its roles, auth.users and auth.uid(). Accounts are created the way Supabase Auth does it, by its own
-// database role inserting into auth.users.
-const SUPABASE = `
-  create role anon nologin;
-  create role authenticated nologin;
-  create role service_role nologin bypassrls;
-  create role supabase_auth_admin nologin;
-  create schema auth;
-  create table auth.users (id uuid primary key default gen_random_uuid(), email text);
-  create function auth.uid() returns uuid language sql stable as
-    $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-  grant usage on schema auth to anon, authenticated, service_role, supabase_auth_admin;
-  grant select, insert on auth.users to supabase_auth_admin;
-`;
-const migrations = Object.entries(import.meta.glob('../migrations/*.sql', { query: '?raw', import: 'default', eager: true }))
-  .sort(([a], [b]) => a.localeCompare(b))
-  .map(([, sql]) => sql as string);
+let t: Db;
+beforeEach(async () => { t = await createDb(); });
+afterEach(() => t?.db.close());
 
-let db: PGlite;
-const ids: Record<string, string> = {};
-
-beforeEach(async () => {
-  db = new PGlite();
-  await db.exec(SUPABASE);
-  for (const sql of migrations) await db.exec(sql);
-});
-
-async function within<T>(tx: Transaction, role: string, user: string | null, sql: string, params: unknown[]) {
-  await tx.query(`select set_config('request.jwt.claim.sub', $1, true)`, [user ? ids[user] : '']);
-  await tx.exec(`set local role ${role}`);
-  return (await tx.query<T>(sql, params)).rows;
-}
-
-/** Runs a query as a signed-in person (by email), or as a visitor when `user` is null. */
-const as = <T = Record<string, unknown>>(user: string | null, sql: string, params: unknown[] = []) =>
-  db.transaction(tx => within<T>(tx, user ? 'authenticated' : 'anon', user, sql, params));
-
-const asService = <T = Record<string, unknown>>(sql: string, params: unknown[] = []) =>
-  db.transaction(tx => within<T>(tx, 'service_role', null, sql, params));
-
-async function signUp(email: string) {
-  const [row] = await db.transaction(tx => within<{ id: string }>(tx, 'supabase_auth_admin', null,
-    'insert into auth.users (email) values ($1) returning id', [email]));
-  ids[email] = row.id;
-}
-
-/** Invites directly in the database, as the setup instructions do for the first site admin. */
-const seedInvite = (email: string, role: string | null, siteAdmin: boolean) =>
-  db.query('insert into public.invites (email, league_id, role, site_admin) values ($1, case when $2::league_role is null then null else 1 end, $2, $3)',
-    [email, role, siteAdmin]);
-
-const invite = (by: string, email: string, role: string | null = 'manager', admin = false) =>
-  as(by, 'select public.add_invite($1, $2, $3)', [email, role, admin]);
-
-async function setupLeague() {
-  await seedInvite('it@x.com', null, true);
-  await signUp('it@x.com');
-  await invite('it@x.com', 'comm@x.com', 'commissioner');
-  await signUp('comm@x.com');
-  await invite('comm@x.com', 'co@x.com', 'co_commissioner');
-  await signUp('co@x.com');
-  await invite('co@x.com', 'mgr@x.com');
-  await signUp('mgr@x.com');
-}
+const as = <T = Record<string, unknown>>(user: string | null, sql: string, params: unknown[] = []) => t.as<T>(user, sql, params);
+const asService = <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => t.asService<T>(sql, params);
+const signUp = (email: string) => t.signUp(email);
+const seedInvite = (email: string, role: string | null, siteAdmin: boolean) => t.seedInvite(email, role, siteAdmin);
+const invite = (by: string, email: string, role: string | null = 'manager', admin = false) => t.invite(by, email, role, admin);
+const setupLeague = () => t.setupLeague();
 
 describe('accounts and invites', () => {
   it('only lets invited emails create an account', async () => {
@@ -116,10 +61,10 @@ describe('accounts and invites', () => {
 
   it('keeps writes inside the functions', async () => {
     await setupLeague();
-    await expect(as('comm@x.com', `insert into members (league_id, user_id, email, role) values (1, $1, 'x@x.com', 'manager')`, [ids['mgr@x.com']]))
+    await expect(as('comm@x.com', `insert into members (league_id, user_id, email, role) values (1, $1, 'x@x.com', 'manager')`, [t.ids['mgr@x.com']]))
       .rejects.toThrow('permission denied');
     await expect(as('comm@x.com', `update members set role = 'commissioner'`)).rejects.toThrow('permission denied');
-    await expect(as('mgr@x.com', `insert into site_admins (user_id, email) values ($1, 'mgr@x.com')`, [ids['mgr@x.com']]))
+    await expect(as('mgr@x.com', `insert into site_admins (user_id, email) values ($1, 'mgr@x.com')`, [t.ids['mgr@x.com']]))
       .rejects.toThrow('permission denied');
   });
 });

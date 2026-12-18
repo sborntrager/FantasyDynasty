@@ -1,5 +1,6 @@
 import { Fragment, use, useEffect, useMemo, useRef, useState } from 'react';
 import { formatDate, loadJson, type DraftData, type DraftRow, type ProspectData, type ProspectRecord } from '../data';
+import { ResearchTabs } from '../Layout';
 
 const [ID, NAME, SCHOOL, DIVISION, POSITION, CLASS, YEAR, HEIGHT, WEIGHT] = [0, 1, 2, 3, 4, 5, 6, 7, 8] as const;
 const SKILL = new Set(['QB', 'RB', 'HB', 'FB', 'WR', 'TE']);
@@ -110,6 +111,7 @@ export function CollegeDraft() {
   return (
     <main className="shell">
       <title>College Draft Board · Dynasty Outlook</title>
+      <ResearchTabs />
       <div className="heading">
         <h1>College draft</h1>
         <small>{classes[0]}–{classes[2]} prospects<br />{prospects.years[0]}–{prospects.years.at(-1)} college stats</small>

@@ -1,10 +1,30 @@
 import { useState, type FormEvent } from 'react';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router';
+import { Navigate, useLocation, useNavigate } from 'react-router';
 import { errorText, useAuth } from '../auth';
 import { ROLE_NAMES, supabase } from '../supabase';
 
+/** The name other members see. Empty falls back to the start of the email address. */
+function DisplayName({ current, onSaved }: { current: string | null; onSaved: () => void }) {
+  const [name, setName] = useState(current ?? '');
+  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    const { error } = await supabase.rpc('set_display_name', { new_name: name });
+    setStatus(error ? { ok: false, text: errorText(error) } : { ok: true, text: 'Name saved.' });
+    if (!error) onSaved();
+  };
+  return (
+    <form className="form section" onSubmit={save}>
+      <h2 className="subhead">Your name</h2>
+      <label>Shown to the league<input value={name} maxLength={30} onChange={e => setName(e.target.value)} /></label>
+      <button className="button primary">Save name</button>
+      {status && <p className={status.ok ? undefined : 'error'} role={status.ok ? 'status' : 'alert'}>{status.text}</p>}
+    </form>
+  );
+}
+
 export function Account() {
-  const { ready, session, access } = useAuth();
+  const { ready, session, access, reloadAccess } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [password, setPassword] = useState('');
@@ -35,13 +55,13 @@ export function Account() {
 
   return (
     <main className="shell narrow">
-      <title>Account · Dynasty Outlook</title>
+      <title>Account</title>
       <h1>Account</h1>
       <dl className="facts">
         <div><dt>Email</dt><dd>{session.user.email}</dd></div>
         <div><dt>Role</dt><dd>{roles || 'Not in the league yet'}</dd></div>
       </dl>
-      {(access.role || access.siteAdmin) && <p className="sectionnote"><Link to="/league/members">League members</Link></p>}
+      {access.role && <DisplayName current={access.displayName} onSaved={reloadAccess} />}
 
       <form className="form section" onSubmit={savePassword}>
         <h2 className="subhead">{viaCode ? 'Set a password' : 'Change password'}</h2>

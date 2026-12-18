@@ -1,14 +1,28 @@
-import { StrictMode } from 'react';
+import { StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createHashRouter, Navigate, RouterProvider } from 'react-router';
 import { Account } from './account/Account';
 import { SignIn } from './account/SignIn';
-import { AuthProvider } from './auth';
+import { AuthProvider, RequireLeague, useAuth } from './auth';
 import { Layout, RouteError } from './Layout';
+import { LeagueHome } from './league/LeagueHome';
 import { Members } from './league/Members';
-import { NflPlayers } from './research/NflPlayers';
+import { Players } from './league/Players';
+import { Settings } from './league/Settings';
+import { TeamPage } from './league/TeamPage';
 import { CollegeDraft } from './research/CollegeDraft';
+import { NflPlayers } from './research/NflPlayers';
 import './styles.css';
+
+/** Members start on their team (or the league page); visitors on Research. */
+function Home() {
+  const { ready, session, inLeague, access } = useAuth();
+  if (!ready) return <main className="shell"><p>Loading…</p></main>;
+  if (!session || !inLeague) return <Navigate to="/research/nfl" replace />;
+  return <Navigate to={access.teamId ? `/team/${access.teamId}` : '/league'} replace />;
+}
+
+const league = (page: ReactNode) => <RequireLeague>{page}</RequireLeague>;
 
 // Hash routes (/#/research/nfl) so GitHub Pages never has to resolve a deep path.
 const router = createHashRouter([
@@ -16,12 +30,16 @@ const router = createHashRouter([
     element: <Layout />,
     errorElement: <RouteError />,
     children: [
-      { index: true, element: <Navigate to="/research/nfl" replace /> },
+      { index: true, element: <Home /> },
       { path: 'research/nfl/:playerId?', element: <NflPlayers /> },
       { path: 'research/college', element: <CollegeDraft /> },
       { path: 'sign-in', element: <SignIn /> },
       { path: 'account', element: <Account /> },
-      { path: 'league/members', element: <Members /> },
+      { path: 'league', element: league(<LeagueHome />) },
+      { path: 'league/settings', element: league(<Settings />) },
+      { path: 'league/members', element: league(<Members />) },
+      { path: 'team/:teamId?', element: league(<TeamPage />) },
+      { path: 'players', element: league(<Players />) },
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },
