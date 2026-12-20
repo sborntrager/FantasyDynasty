@@ -1,4 +1,4 @@
-import type { SlotKey } from './data';
+import type { Rules, SlotKey } from './data';
 
 // Labels and limits for the league settings. The database checks the same limits (check_settings).
 
@@ -18,8 +18,30 @@ export const SLOT_FIELDS: [key: SlotKey, label: string, max: number, hint?: stri
   ['BN', 'Bench', 40], ['IR', 'IR', 10], ['TAXI', 'Taxi squad', 10, 'First- and second-year players'],
 ];
 
+export const WAIVER_TYPES: [value: Rules['waiver_type'], label: string][] = [['rolling', 'Rolling list'], ['faab', 'FAAB bids']];
+export const REVIEW_TYPES: [value: Rules['trade_review'], label: string][] = [['none', 'None'], ['commissioner', 'Commissioner'], ['vote', 'League vote']];
+
+/** Whole-number rules: label, lowest, highest, hint. */
+export const RULE_NUMBERS: [key: keyof Rules, label: string, min: number, max: number, hint?: string][] = [
+  ['faab_budget', 'FAAB budget ($)', 0, 1000], ['waiver_days', 'Days on waivers', 0, 7, '0 = dropped players are free agents right away'],
+  ['weekly_adds', 'Adds per week', 0, 50, '0 = no limit. Weeks start Wednesday'], ['season_adds', 'Adds per season', 0, 500, '0 = no limit'],
+  ['review_days', 'Review days', 1, 7], ['veto_votes', 'Votes to veto', 1, 11],
+  ['draft_rounds', 'Rookie draft rounds', 1, 10, 'Picks exist for the next three drafts'],
+];
+
+export const RULE_LABELS: Record<keyof Rules, string> = {
+  waiver_type: 'Waivers', trade_review: 'Trade review', trade_deadline: 'Trade deadline',
+  ...Object.fromEntries(RULE_NUMBERS.map(([key, label]) => [key, label.replace(' ($)', '')])) as Record<string, string>,
+} as Record<keyof Rules, string>;
+
+/** How rule values read in the activity log. */
+export const RULE_VALUES: Record<string, string> = {
+  rolling: 'rolling list', faab: 'FAAB bids', none: 'none', commissioner: 'commissioner', vote: 'league vote',
+};
+
 export const SETTING_LABELS: Record<string, string> = {
   name: 'League name',
   ...Object.fromEntries(SCORING_FIELDS),
   ...Object.fromEntries(SLOT_FIELDS.map(([key, label]) => [key, `${label} slots`])),
+  ...RULE_LABELS,
 };

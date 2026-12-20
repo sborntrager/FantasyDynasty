@@ -1,10 +1,22 @@
-import { Suspense } from 'react';
+import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useRouteError } from 'react-router';
 import { useAuth } from './auth';
+import { countOffers } from './league/data';
 
 /** A top-level section link, highlighted anywhere inside its section. */
-function Section({ to, active, children }: { to: string; active: boolean; children: string }) {
+function Section({ to, active, children }: { to: string; active: boolean; children: ReactNode }) {
   return <Link to={to} aria-current={active ? 'page' : undefined}>{children}</Link>;
+}
+
+/** Trade offers waiting for your answer, checked again on each page change. */
+function useOfferCount(team: number | null, pathname: string) {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    let current = true;
+    if (team) countOffers(team).then(n => { if (current) setCount(n); }, () => {});
+    return () => { current = false; };
+  }, [team, pathname]);
+  return team ? count : 0;
 }
 
 function Header() {
@@ -12,6 +24,7 @@ function Header() {
   const { pathname } = useLocation();
   const myTeam = access.teamId ? `/team/${access.teamId}` : '/team';
   const research = pathname.startsWith('/research');
+  const offers = useOfferCount(inLeague ? access.teamId : null, pathname);
   return (
     <header className="top">
       <nav aria-label="Site">
@@ -20,8 +33,11 @@ function Header() {
           // On phones this row becomes a tab bar along the bottom of the screen.
           <div className="routes sections">
             <Section to={myTeam} active={pathname === myTeam}>My team</Section>
-            <Section to="/league" active={pathname.startsWith('/league') || (pathname.startsWith('/team') && pathname !== myTeam)}>League</Section>
             <Section to="/players" active={pathname.startsWith('/players')}>Players</Section>
+            <Section to="/trades" active={pathname.startsWith('/trades')}>
+              <span>Trades{offers > 0 && <span className="badge" aria-label={`, ${offers} ${offers === 1 ? 'offer' : 'offers'} waiting`}>{offers}</span>}</span>
+            </Section>
+            <Section to="/league" active={pathname.startsWith('/league') || (pathname.startsWith('/team') && pathname !== myTeam)}>League</Section>
             <Section to="/research/nfl" active={research}>Research</Section>
           </div>
         ) : (

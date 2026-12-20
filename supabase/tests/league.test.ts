@@ -13,14 +13,14 @@ afterEach(() => t?.db.close());
 
 const as = <T = Record<string, unknown>>(user: string | null, sql: string, params: unknown[] = []) => t.as<T>(user, sql, params);
 const teamId = async (name: string) => (await t.db.query<{ id: number }>('select id from public.teams where name = $1', [name])).rows[0].id;
-const settings = async () => (await t.db.query<{ name: string; scoring: Record<string, number>; roster_slots: Record<string, number> }>(
-  'select name, scoring, roster_slots from public.leagues')).rows[0];
+const settings = async () => (await t.db.query<{ name: string; scoring: Record<string, number>; roster_slots: Record<string, number>; rules: object }>(
+  'select name, scoring, roster_slots, rules from public.leagues')).rows[0];
 const lastLog = async () => (await t.db.query<{ action: string; details: Record<string, unknown> }>(
   'select action, details from public.audit_log order by id desc limit 1')).rows[0];
 const roster = async (team: string) => (await t.db.query<{ player_id: string; status: string }>(
   `select r.player_id, r.status from public.roster_spots r join public.teams t on t.id = r.team_id where t.name = $1 order by r.player_id`, [team])).rows;
-const updateLeague = (user: string, name: string, scoring: object, slots: object) =>
-  as(user, 'select public.update_league($1, $2, $3)', [name, JSON.stringify(scoring), JSON.stringify(slots)]);
+const updateLeague = async (user: string, name: string, scoring: object, slots: object) =>
+  as(user, 'select public.update_league($1, $2, $3, $4)', [name, JSON.stringify(scoring), JSON.stringify(slots), JSON.stringify((await settings()).rules)]);
 
 describe('league settings', () => {
   it('starts with 12 teams and PPR defaults that members can read', async () => {

@@ -7,6 +7,9 @@
 // Accounts: admin@example.com (site admin), commish@example.com, co@example.com, manager1@example.com
 // through manager9@example.com. Any password works; emailed codes are 123456. newbie@example.com is invited
 // but has no account yet.
+//
+// A few players start on waivers, with a claim, a trade offer to the commissioner and a trade under review.
+// To skip ahead to the next waiver run and the end of reviews, run `await fakeBackend.runDue()` in the console.
 import { PGlite, type Transaction } from '@electric-sql/pglite';
 import type { PlayerSnapshot } from '../src/data';
 import { rankPlayers } from '../src/research/model';
@@ -53,10 +56,41 @@ async function setUp() {
     insert into public.job_runs (job, detail) values ('player sync', '{"players": 708, "changed": 12}');`);
 
   // Deal the top 168 rated players round-robin: 14 per team.
-  const ranked = rankPlayers(snapshot.players).slice(0, 168);
+  const ranked = rankPlayers(snapshot.players).map(r => r.p.id);
   await db.query(`insert into public.roster_spots (league_id, player_id, team_id)
-    select 1, id, 1 + (n - 1) % 12 from unnest($1::text[]) with ordinality as r(id, n)`, [ranked.map(r => r.p.id)]);
+    select 1, id, 1 + (n - 1) % 12 from unnest($1::text[]) with ordinality as r(id, n)`, [ranked.slice(0, 168)]);
+
+  // Some moves, made the way the site makes them. Team n's players are ranked[n - 1], ranked[n + 11], ...
+  const player = (team: number, nth: number) => ranked[team - 1 + 12 * nth];
+  await asUser(4, `select public.add_player($1, $2)`, [ranked[168], player(3, 13)]);
+  await asUser(5, `select public.drop_player($1)`, [player(4, 12)]);
+  await asUser(2, `select public.claim_player($1)`, [player(3, 13)]);
+  await asUser(4, `select public.propose_trade(1, $1, array[(select id from public.draft_picks where original_team = 3 and season = 2027 and round = 2)],
+    $2, '{}', 'Upgrade at receiver?')`, [[player(3, 1)], [player(1, 2)]]);
+  await asUser(6, `select public.propose_trade(6, $1, '{}', $2, '{}')`, [[player(5, 3)], [player(6, 4)]]);
+  await asUser(7, `select public.accept_trade((select max(id) from public.trades))`);
 }
+
+/** Runs SQL as fake account n, as the Data API would. */
+function asUser(n: number, sql: string, params: unknown[] = []) {
+  return db.transaction(async tx => {
+    await tx.query(`select set_config('request.jwt.claim.sub', $1, true)`, [userId(n)]);
+    await tx.exec('set local role authenticated');
+    await tx.query(sql, params);
+  });
+}
+
+// For trying waiver runs and trade reviews without waiting.
+Object.assign(window, {
+  fakeBackend: {
+    async runDue() {
+      await ready;
+      await db.exec(`update public.waivers set until = now() - interval '1 second';
+        update public.trades set review_ends = now() - interval '1 second' where status = 'review';`);
+      return (await db.query<{ r: unknown }>('select public.run_due() as r')).rows[0].r;
+    },
+  },
+});
 
 // Auth ------------------------------------------------------------------------------------------
 

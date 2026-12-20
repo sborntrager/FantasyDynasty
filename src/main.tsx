@@ -8,9 +8,12 @@ import { AuthProvider, RequireLeague, useAuth } from './auth';
 import { Layout, RouteError } from './Layout';
 import { LeagueHome } from './league/LeagueHome';
 import { Members } from './league/Members';
+import { Picks } from './league/Picks';
 import { Players } from './league/Players';
 import { Settings } from './league/Settings';
 import { TeamPage } from './league/TeamPage';
+import { TradeBuilder, Trades } from './league/Trades';
+import { Transactions } from './league/Transactions';
 import { CollegeDraft } from './research/CollegeDraft';
 import { NflPlayers } from './research/NflPlayers';
 import './styles.css';
@@ -41,6 +44,10 @@ const router = createHashRouter([
       { path: 'league', element: league(<LeagueHome />) },
       { path: 'league/settings', element: league(<Settings />) },
       { path: 'league/members', element: league(<Members />) },
+      { path: 'league/picks', element: league(<Picks />) },
+      { path: 'league/transactions', element: league(<Transactions />) },
+      { path: 'trades', element: league(<Trades />) },
+      { path: 'trades/new/:teamId', element: league(<TradeBuilder />) },
       { path: 'team/:teamId?', element: league(<TeamPage />) },
       { path: 'players', element: league(<Players />) },
       { path: '*', element: <Navigate to="/" replace /> },

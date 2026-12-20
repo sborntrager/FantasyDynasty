@@ -6,8 +6,12 @@ import { supabase, type LeagueRole } from '../supabase';
 
 export type RosterStatus = 'active' | 'ir' | 'taxi';
 export type SlotKey = 'QB' | 'RB' | 'WR' | 'TE' | 'FLEX' | 'SUPERFLEX' | 'BN' | 'IR' | 'TAXI';
-export type League = { id: number; name: string; scoring: Record<string, number>; roster_slots: Record<SlotKey, number> };
-export type Team = { id: number; name: string };
+export type Rules = {
+  waiver_type: 'rolling' | 'faab'; faab_budget: number; waiver_days: number; weekly_adds: number; season_adds: number;
+  trade_review: 'none' | 'commissioner' | 'vote'; review_days: number; veto_votes: number; trade_deadline: string | null; draft_rounds: number;
+};
+export type League = { id: number; name: string; season: number; scoring: Record<string, number>; roster_slots: Record<SlotKey, number>; rules: Rules };
+export type Team = { id: number; name: string; waiver_priority: number; faab_left: number };
 export type Member = { user_id: string; email: string; display_name: string | null; role: LeagueRole; team_id: number | null; joined_at: string };
 export type Spot = { player_id: string; team_id: number; status: RosterStatus };
 export type Player = {
@@ -48,8 +52,43 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
   return { data: state.key === key ? state.data : undefined, error: state.key === key ? state.error : '', reload };
 }
 
-export const loadLeague = () => rows<League>(supabase.from('leagues').select('id, name, scoring, roster_slots').limit(1).single());
-export const loadTeams = () => rows<Team[]>(supabase.from('teams').select('id, name').order('id'));
+export type Waiver = { player_id: string; until: string };
+export type ClaimStatus = 'pending' | 'won' | 'lost';
+export type Claim = { id: number; player_id: string; drop_player_id: string | null; bid: number; rank: number; status: ClaimStatus; result: string | null; processed_at: string | null };
+export type Pick = { id: number; season: number; round: number; original_team: number; team_id: number };
+export type TradeStatus = 'offered' | 'review' | 'completed' | 'rejected' | 'canceled' | 'vetoed' | 'failed';
+export type TradeItem = { trade_id: number; from_team: number; player_id: string | null; pick_id: number | null };
+export type Trade = {
+  id: number; from_team: number; to_team: number; status: TradeStatus; note: string | null; reason: string | null; veto_count: number;
+  created_at: string; review_ends: string | null; done_at: string | null; items: TradeItem[];
+};
+export type Move = { player?: string; pick?: number; from?: number; to?: number };
+export type Transaction = { id: number; kind: 'add' | 'drop' | 'claim' | 'trade'; team_id: number | null; moves: Move[]; bid: number | null; created_at: string };
+
+export const loadLeague = () => rows<League>(supabase.from('leagues').select('id, name, season, scoring, roster_slots, rules').limit(1).single());
+export const loadTeams = () => rows<Team[]>(supabase.from('teams').select('id, name, waiver_priority, faab_left').order('id'));
+export const loadWaivers = () => rows<Waiver[]>(supabase.from('waivers').select('player_id, until'));
+/** Your own team's claims; nobody else's are visible. */
+export const loadClaims = () => rows<Claim[]>(supabase.from('waiver_claims')
+  .select('id, player_id, drop_player_id, bid, rank, status, result, processed_at').order('id', { ascending: false }).limit(60));
+export const loadPicks = () => rows<Pick[]>(supabase.from('draft_picks').select('id, season, round, original_team, team_id').order('season').order('round').order('original_team'));
+export const loadTransactions = (limit: number) => rows<Transaction[]>(supabase.from('transactions')
+  .select('id, kind, team_id, moves, bid, created_at').order('id', { ascending: false }).limit(limit));
+
+/** Trades you can see (offers to or from your team, and every trade under review or done), newest first. */
+export async function loadTrades() {
+  const [trades, items] = await Promise.all([
+    rows<Omit<Trade, 'items'>[]>(supabase.from('trades')
+      .select('id, from_team, to_team, status, note, reason, veto_count, created_at, review_ends, done_at').order('id', { ascending: false }).limit(200)),
+    rows<TradeItem[]>(supabase.from('trade_items').select('trade_id, from_team, player_id, pick_id')),
+  ]);
+  return trades.map(t => ({ ...t, items: items.filter(i => i.trade_id === t.id) }));
+}
+
+/** Offers waiting for your team's answer. */
+export async function countOffers(team: number) {
+  return (await rows<{ id: number }[]>(supabase.from('trades').select('id').eq('status', 'offered').eq('to_team', team))).length;
+}
 export const loadMembers = () => rows<Member[]>(supabase.from('members').select('user_id, email, display_name, role, team_id, joined_at').order('joined_at'));
 export const loadSpots = () => rows<Spot[]>(supabase.from('roster_spots').select('player_id, team_id, status'));
 
@@ -75,6 +114,16 @@ export function loadRatings() {
   ratings ??= loadJson<PlayerSnapshot>('players').then(s => new Map(rankPlayers(s.players).map(r => [r.p.id, r.rating])));
   return ratings;
 }
+
+/** “Dec 24, 3:00 AM” in the viewer's time zone. */
+export const when = (timestamp: string) => new Date(timestamp).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+/** “Thu 3 AM” for a time within the week. */
+export const weekday = (timestamp: string) => new Date(timestamp).toLocaleString('en-US', { weekday: 'short', hour: 'numeric' });
+
+/** “2027 Rd 1”, plus the original team when it isn't the owner. */
+export const pickLabel = (pick: Pick, teamName: (id: number) => string) =>
+  `${pick.season} Rd ${pick.round}${pick.original_team === pick.team_id ? '' : ` (${teamName(pick.original_team)})`}`;
+export const pickFullLabel = (pick: Pick, teamName: (id: number) => string) => `${pick.season} Rd ${pick.round} (${teamName(pick.original_team)})`;
 
 export const memberName = (m: { display_name: string | null; email: string }) => m.display_name ?? m.email.split('@')[0];
 

@@ -1,13 +1,14 @@
 import { ROLE_NAMES, type LeagueRole } from '../supabase';
 import { STATUS_NAMES, type RosterStatus } from './data';
-import { SETTING_LABELS } from './rules';
+import { RULE_VALUES, SETTING_LABELS } from './rules';
 
 export type Entry = { id: number; action: string; details: Record<string, unknown>; actor: string | null; created_at: string };
 
 const role = (r: unknown) => ROLE_NAMES[r as LeagueRole]?.toLowerCase() ?? String(r);
 const status = (s: unknown) => (s && s !== 'active' ? ` (${STATUS_NAMES[s as RosterStatus]})` : '');
 const list = (names: string[]) => (names.length <= 4 ? names.join(', ') : `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`);
-const value = (v: unknown) => (typeof v === 'string' ? `“${v}”` : String(v));
+const value = (v: unknown) => (v === null ? 'none' : typeof v === 'string' ? (RULE_VALUES[v] ?? `“${v}”`) : String(v));
+const between = (teams: unknown) => (teams as string[]).join(' and ');
 
 /** One line of league activity, in plain words. `who` is the name of the person who did it. */
 export function describe(entry: Entry, who: string): string {
@@ -38,6 +39,16 @@ export function describe(entry: Entry, who: string): string {
         : `${who} moved ${d.player} from ${d.from} to ${d.to}${status(d.to_status)}`;
     case 'players dropped':
       return `${who} dropped ${list((d.players as { player: string; team: string }[]).map(p => `${p.player} (${p.team})`))}`;
+    case 'trade approved':
+      return `${who} approved the trade between ${between(d.teams)}`;
+    case 'trade vetoed':
+      return `${who} vetoed the trade between ${between(d.teams)}: ${d.reason}`;
+    case 'waiver order set':
+      return `${who} set the waiver order: ${list(d.teams as string[])}`;
+    case 'faab set':
+      return `${who} set ${d.team}’s FAAB from $${d.from} to $${d.to}`;
+    case 'pick moved':
+      return `${who} moved the ${d.pick} pick from ${d.from} to ${d.to}`;
     default:
       return `${who}: ${entry.action}`;
   }
