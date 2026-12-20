@@ -16,9 +16,9 @@ export function describe(entry: Entry, who: string): string {
     case 'joined':
       return `${d.email} joined${d.role ? ` as ${role(d.role)}` : ''}`;
     case 'invited':
-      return `${who} invited ${d.email}${d.role ? ` as ${role(d.role)}` : ''}${d.site_admin ? ' (site admin)' : ''}`;
+      return `${who} added ${d.email}${d.role ? ` as ${role(d.role)}` : ''}${d.site_admin ? ' (site admin)' : ''}`;
     case 'invite removed':
-      return `${who} withdrew the invite for ${d.email}`;
+      return `${who} took ${d.email} off the list`;
     case 'settings changed':
       return `${who} changed ${Object.entries(d as Record<string, [unknown, unknown]>)
         .map(([key, [from, to]]) => `${SETTING_LABELS[key] ?? key} from ${value(from)} to ${value(to)}`).join('; ')}`;

@@ -8,7 +8,6 @@ type Admin = { user_id: string; email: string };
 type JobRun = { job: string; finished_at: string; detail: Record<string, unknown> };
 
 const ROLE_ORDER: LeagueRole[] = ['commissioner', 'co_commissioner', 'manager'];
-const SIGN_IN_LINK = `${location.origin}${location.pathname}#/sign-in`;
 const day = (timestamp: string) => new Date(timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const when = (timestamp: string) => new Date(timestamp).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
@@ -47,7 +46,7 @@ function InviteForm({ access, onInvited }: { access: Access; onInvited: (email: 
           {roles.map(r => <option key={r} value={r}>{r ? ROLE_NAMES[r] : 'No league role'}</option>)}
         </select>
       </label>
-      <button className="button primary" disabled={busy}>Invite</button>
+      <button className="button primary" disabled={busy}>Add</button>
       {access.siteAdmin && (
         <label className="check"><input type="checkbox" checked={admin || !role} disabled={!role} onChange={e => setAdmin(e.target.checked)} /> Also make a site admin</label>
       )}
@@ -155,18 +154,22 @@ export function Members() {
 
       {canManage && (
         <section className="section" aria-labelledby="invites">
-          <h2 className="subhead" id="invites">Invite someone</h2>
-          <p className="sectionnote">Only invited emails can create an account.</p>
+          <h2 className="subhead" id="invites">Add someone</h2>
+          <p className="sectionnote">
+            {access.siteAdmin
+              ? <>This sets their role. Then create their account in Supabase under <strong>Authentication → Users → Add user</strong>, with the same email, a temporary password and <strong>Auto Confirm User</strong> checked. They can change the password on their Account page.</>
+              : 'This sets their role. The site admin then creates their account.'}
+          </p>
           <InviteForm access={access} onInvited={email => { setInvited(email); changed(); }} />
           {invited && (
             <p className="notice" role="status">
-              Invited {invited}. Send them this link and tell them to choose “Email me a sign-in code”: <a href={SIGN_IN_LINK}>{SIGN_IN_LINK}</a>
+              Added {invited}. {access.siteAdmin ? 'Now create their account in Supabase.' : 'The site admin will create their account.'}
             </p>
           )}
-          <h3 className="section">Pending invites</h3>
+          <h3 className="section">Waiting for an account</h3>
           <div className="scroll">
-            <table className="people" aria-label="Pending invites">
-              <thead><tr><th scope="col">Email</th><th scope="col">Role</th><th scope="col" className="when">Invited</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
+            <table className="people" aria-label="Waiting for an account">
+              <thead><tr><th scope="col">Email</th><th scope="col">Role</th><th scope="col" className="when">Added</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
               <tbody>
                 {invites.map(i => (
                   <tr key={i.email}>
@@ -174,7 +177,7 @@ export function Members() {
                     <td className="num"><button type="button" className="button small" onClick={() => removeInvite(i.email)}>Remove</button></td>
                   </tr>
                 ))}
-                {!invites.length && <tr><td colSpan={4}>No pending invites.</td></tr>}
+                {!invites.length && <tr><td colSpan={4}>Everyone added has an account.</td></tr>}
               </tbody>
             </table>
           </div>

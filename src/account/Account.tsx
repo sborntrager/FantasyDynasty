@@ -50,7 +50,7 @@ export function Account() {
   const signOut = async () => {
     setLeaving(true); // skip the signed-out redirect to Sign in
     await supabase.auth.signOut();
-    navigate('/research/nfl');
+    navigate('/');
   };
 
   return (

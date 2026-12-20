@@ -23,7 +23,7 @@ export function LeagueHome() {
       <div className="heading"><h1>{league.name}</h1><small>{teams.length} teams</small></div>
       <p className="links">
         <Link to="/league/settings">{canManage ? 'Settings' : 'League settings'}</Link>
-        <Link to="/league/members">{canManage ? 'Members and invites' : 'Members'}</Link>
+        <Link to="/league/members">Members</Link>
       </p>
 
       <div className="scroll">

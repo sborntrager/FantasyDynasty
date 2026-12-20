@@ -90,7 +90,7 @@ export function RequireLeague({ children }: { children: ReactNode }) {
     return (
       <main className="shell narrow">
         <h1>Not in the league yet</h1>
-        <p className="sectionnote">You’re signed in, but you haven’t been added to the league. Ask the commissioner for an invite.</p>
+        <p className="sectionnote">You’re signed in, but you haven’t been added to the league. Ask the commissioner or site admin.</p>
       </main>
     );
   }

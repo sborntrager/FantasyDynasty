@@ -222,3 +222,22 @@ button.link { background: none; border: 0; padding: 0; color: var(--green); text
   .activity li { flex-direction: column; }
   .row-editor { display: grid; }
 }
+
+/* Splash: the front door for signed-out visitors. Faint yard lines and a glow behind the mark. */
+.splash { min-height: 100svh; display: grid; place-items: center; padding: 32px 16px; background:
+  radial-gradient(ellipse 55% 40% at 50% 36%, rgb(255 197 119 / .11), transparent 70%),
+  repeating-linear-gradient(to bottom, transparent 0 79px, rgb(243 239 227 / .04) 79px 80px),
+  var(--bg); }
+.splash-card { max-width: 520px; display: grid; justify-items: center; gap: 14px; text-align: center; }
+.splash-mark { width: 72px; height: 72px; fill: var(--signal); filter: drop-shadow(0 0 22px rgb(255 197 119 / .35)); }
+.splash h1 { font-size: clamp(2.8rem,10vw,4.6rem); }
+.eyebrow { color: var(--signal); font-size: .78rem; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; }
+.lede { font-size: 1.1rem; max-width: 34ch; }
+.splash-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 12px; }
+.splash-actions .button { display: inline-flex; align-items: center; color: var(--ink); text-decoration: none; }
+.splash-actions .button.primary { color: var(--bg); }
+.splash-note { font-size: .85rem; margin-top: 6px; }
+@media (prefers-reduced-motion: no-preference) {
+  .splash-card { animation: rise .6s ease-out both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+}

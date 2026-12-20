@@ -7,7 +7,7 @@ Today the site has the Research section:
 - **NFL players:** dynasty ratings, 3-year Full PPR projections, season history, age curves and team situation for every NFL QB, RB, WR and TE.
 - **College draft:** production grades for 2027–2029 college prospects, with optional mock-draft capital.
 
-The League section has teams, rosters, player search, league settings, members and invites. Transactions (free agents, waivers, trades) are next.
+The League section has teams, rosters, player search, league settings and members. Transactions (free agents, waivers, trades) are next.
 
 ## Layout
 
@@ -64,7 +64,7 @@ Each player in `players.json` carries Sleeper, nflverse (GSIS), ESPN and Yahoo I
 
 The league runs on a Supabase project. Its address and publishable key are in `.env`; both are public by design, and row-level security in the database decides who can read or change what. Every rule lives in `supabase/migrations/`, and the site only reads tables and calls those functions.
 
-**Accounts.** Only invited emails can create an account. People sign in with a password, or with a one-time code sent by email (first sign-in and forgotten passwords). Commissioners and site admins invite people from the League page.
+**Accounts.** The site is private to the league, and the site admin creates every account by hand; there is no email service. People sign in with email and password and can change their password on the Account page. An email must be on the league's list before an account can exist for it, which also sets the person's role.
 
 **Repository secrets** (Settings → Secrets and variables → Actions):
 
@@ -81,7 +81,16 @@ insert into public.invites (email, site_admin) values (lower('you@example.com'),
 
 Then in Authentication → Users → **Add user → Create new user**, enter the same email and a password with **Auto Confirm User** checked, and sign in on the site with that password.
 
-**Sign-in emails** need custom SMTP (Authentication → Emails → SMTP Settings). Supabase's built-in sender only reaches the project's own team and its templates can't be edited. Once SMTP is set, the **Confirm signup** and **Magic link** templates each need `{{ .Token }}` so the email shows the code.
+**Adding someone.** On the site, go to Members and add their email and role. Then in Supabase → Authentication → Users → **Add user → Create new user**, enter the same email and a temporary password with **Auto Confirm User** checked, and send them the password.
+
+**Resetting a password.** Run this in the Supabase SQL Editor with their email and a temporary password. Never put a password, or its hash, in a migration or anywhere else in this repo: it's public.
+
+```sql
+update auth.users set encrypted_password = extensions.crypt('temporary-password', extensions.gen_salt('bf'))
+where email = lower('person@example.com');
+```
+
+**Public sign-up** should be off: Supabase → Authentication → Sign In / Providers → turn off **Allow new users to sign up**. Accounts you add in the dashboard still work.
 
 ## Deploy
 

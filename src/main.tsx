@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { createHashRouter, Navigate, RouterProvider } from 'react-router';
 import { Account } from './account/Account';
 import { SignIn } from './account/SignIn';
+import { Splash } from './Splash';
 import { AuthProvider, RequireLeague, useAuth } from './auth';
 import { Layout, RouteError } from './Layout';
 import { LeagueHome } from './league/LeagueHome';
@@ -14,11 +15,12 @@ import { CollegeDraft } from './research/CollegeDraft';
 import { NflPlayers } from './research/NflPlayers';
 import './styles.css';
 
-/** Members start on their team (or the league page); visitors on Research. */
+/** Signed-out visitors get the splash screen; members start on their team (or the league page). */
 function Home() {
   const { ready, session, inLeague, access } = useAuth();
-  if (!ready) return <main className="shell"><p>Loading…</p></main>;
-  if (!session || !inLeague) return <Navigate to="/research/nfl" replace />;
+  if (!ready) return <main className="splash" aria-busy="true" />;
+  if (!session) return <Splash />;
+  if (!inLeague) return <Navigate to="/research/nfl" replace />;
   return <Navigate to={access.teamId ? `/team/${access.teamId}` : '/league'} replace />;
 }
 
@@ -26,11 +28,12 @@ const league = (page: ReactNode) => <RequireLeague>{page}</RequireLeague>;
 
 // Hash routes (/#/research/nfl) so GitHub Pages never has to resolve a deep path.
 const router = createHashRouter([
+  // Home sits outside Layout so the splash screen fills the page without the header.
+  { index: true, element: <Home />, errorElement: <RouteError /> },
   {
     element: <Layout />,
     errorElement: <RouteError />,
     children: [
-      { index: true, element: <Home /> },
       { path: 'research/nfl/:playerId?', element: <NflPlayers /> },
       { path: 'research/college', element: <CollegeDraft /> },
       { path: 'sign-in', element: <SignIn /> },
