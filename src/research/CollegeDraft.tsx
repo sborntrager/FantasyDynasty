@@ -1,6 +1,7 @@
 import { Fragment, use, useEffect, useMemo, useRef, useState } from 'react';
 import { formatDate, loadJson, type DraftData, type DraftRow, type ProspectData, type ProspectRecord } from '../data';
 import { ResearchTabs } from '../Layout';
+import { prospectScore } from './prospects';
 
 const [ID, NAME, SCHOOL, DIVISION, POSITION, CLASS, YEAR, HEIGHT, WEIGHT] = [0, 1, 2, 3, 4, 5, 6, 7, 8] as const;
 const SKILL = new Set(['QB', 'RB', 'HB', 'FB', 'WR', 'TE']);
@@ -65,14 +66,7 @@ export function CollegeDraft() {
   const sort: Sort = !capital && sortChoice === 'pick' ? 'grade' : sortChoice;
   const columns = capital ? 7 : 6;
 
-  const production = (player: DraftRow) => prospects.players[player[ID]]?.production ?? null;
-  const score = (player: DraftRow) => {
-    const base = production(player);
-    const pick = prospects.draft[player[ID]];
-    if (base === null || !capital || !pick) return base;
-    const draftGrade = Math.max(0, 100 * (1 - Math.log(pick) / Math.log(257)));
-    return Math.round((base * .75 + draftGrade * .25) * 10) / 10;
-  };
+  const score = (player: DraftRow) => prospectScore(prospects, player[ID], capital);
 
   const q = query.toLowerCase().trim();
   const matches = draft.rows.filter(player => {

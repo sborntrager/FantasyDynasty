@@ -1,22 +1,27 @@
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useRouteError } from 'react-router';
 import { useAuth } from './auth';
-import { countOffers } from './league/data';
+import { countOffers, loadDrafts } from './league/data';
 
 /** A top-level section link, highlighted anywhere inside its section. */
 function Section({ to, active, children }: { to: string; active: boolean; children: ReactNode }) {
   return <Link to={to} aria-current={active ? 'page' : undefined}>{children}</Link>;
 }
 
-/** Trade offers waiting for your answer, checked again on each page change. */
-function useOfferCount(team: number | null, pathname: string) {
-  const [count, setCount] = useState(0);
+/** Trade offers waiting for your answer and any draft in progress, checked again on each page change. */
+function useAlerts(inLeague: boolean, team: number | null, pathname: string) {
+  const [alerts, setAlerts] = useState<{ offers: number; draft: { season: number; status: string } | null }>({ offers: 0, draft: null });
   useEffect(() => {
     let current = true;
-    if (team) countOffers(team).then(n => { if (current) setCount(n); }, () => {});
+    if (inLeague) {
+      Promise.all([team ? countOffers(team) : 0, loadDrafts()]).then(([offers, drafts]) => {
+        const draft = drafts.find(d => d.status === 'live' || d.status === 'paused') ?? null;
+        if (current) setAlerts({ offers, draft });
+      }, () => {});
+    }
     return () => { current = false; };
-  }, [team, pathname]);
-  return team ? count : 0;
+  }, [inLeague, team, pathname]);
+  return inLeague ? alerts : { offers: 0, draft: null };
 }
 
 function Header() {
@@ -24,7 +29,7 @@ function Header() {
   const { pathname } = useLocation();
   const myTeam = access.teamId ? `/team/${access.teamId}` : '/team';
   const research = pathname.startsWith('/research');
-  const offers = useOfferCount(inLeague ? access.teamId : null, pathname);
+  const { offers, draft } = useAlerts(inLeague, access.teamId, pathname);
   return (
     <header className="top">
       <nav aria-label="Site">
@@ -37,7 +42,7 @@ function Header() {
             <Section to="/trades" active={pathname.startsWith('/trades')}>
               <span>Trades{offers > 0 && <span className="badge" aria-label={`, ${offers} ${offers === 1 ? 'offer' : 'offers'} waiting`}>{offers}</span>}</span>
             </Section>
-            <Section to="/league" active={pathname.startsWith('/league') || (pathname.startsWith('/team') && pathname !== myTeam)}>League</Section>
+            <Section to="/league" active={pathname.startsWith('/league') || pathname === '/draft' || (pathname.startsWith('/team') && pathname !== myTeam)}>League</Section>
             <Section to="/research/nfl" active={research}>Research</Section>
           </div>
         ) : (
@@ -47,6 +52,9 @@ function Header() {
           <NavLink to={session ? '/account' : '/sign-in'}>{session ? 'Account' : 'Sign in'}</NavLink>
         </div>
       </nav>
+      {draft && pathname !== '/draft' && (
+        <p className="draft-banner">The {draft.season} rookie draft is {draft.status === 'live' ? 'live' : 'paused'}. <Link to="/draft">Go to the draft room</Link></p>
+      )}
     </header>
   );
 }

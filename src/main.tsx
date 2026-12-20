@@ -6,6 +6,7 @@ import { SignIn } from './account/SignIn';
 import { Splash } from './Splash';
 import { AuthProvider, RequireLeague, useAuth } from './auth';
 import { Layout, RouteError } from './Layout';
+import { DraftRoom } from './league/Draft';
 import { LeagueHome } from './league/LeagueHome';
 import { Members } from './league/Members';
 import { Picks } from './league/Picks';
@@ -46,6 +47,7 @@ const router = createHashRouter([
       { path: 'league/members', element: league(<Members />) },
       { path: 'league/picks', element: league(<Picks />) },
       { path: 'league/transactions', element: league(<Transactions />) },
+      { path: 'draft', element: league(<DraftRoom />) },
       { path: 'trades', element: league(<Trades />) },
       { path: 'trades/new/:teamId', element: league(<TradeBuilder />) },
       { path: 'team/:teamId?', element: league(<TeamPage />) },

@@ -84,7 +84,7 @@ function TeamView({ id }: { id: number }) {
       ))}
       {editing && <AddPlayers team={team} players={players} spots={spots} teams={teams} ratings={ratings} onAdded={reload} />}
       {mine && <Claims league={league} team={team} claims={claims} waivers={waivers} roster={roster} byId={byId} onChanged={reload} />}
-      <TeamPicks picks={picks.filter(p => p.team_id === id)} teamName={teamName} />
+      <TeamPicks picks={picks.filter(p => p.team_id === id && !p.player_id)} teamName={teamName} />
     </main>
   );
 }

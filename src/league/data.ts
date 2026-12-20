@@ -11,12 +11,12 @@ export type Rules = {
   trade_review: 'none' | 'commissioner' | 'vote'; review_days: number; veto_votes: number; trade_deadline: string | null; draft_rounds: number;
 };
 export type League = { id: number; name: string; season: number; scoring: Record<string, number>; roster_slots: Record<SlotKey, number>; rules: Rules };
-export type Team = { id: number; name: string; waiver_priority: number; faab_left: number };
+export type Team = { id: number; name: string; waiver_priority: number; faab_left: number; autopick: boolean };
 export type Member = { user_id: string; email: string; display_name: string | null; role: LeagueRole; team_id: number | null; joined_at: string };
 export type Spot = { player_id: string; team_id: number; status: RosterStatus };
 export type Player = {
   id: string; name: string; position: Position; nfl_team: string | null; status: string | null; injury_status: string | null;
-  birth_date: string | null; years_exp: number | null; active: boolean;
+  birth_date: string | null; years_exp: number | null; active: boolean; espn_id: string | null; college: string | null;
 };
 
 export const POSITIONS: Position[] = ['QB', 'RB', 'WR', 'TE'];
@@ -31,8 +31,14 @@ export async function rows<T>(query: PromiseLike<{ data: T | null; error: unknow
 
 /** Calls a database function and throws its error, if any. */
 export async function call(fn: string, args: Record<string, unknown>) {
-  const { error } = await supabase.rpc(fn, args);
+  await callFor(fn, args);
+}
+
+/** Calls a database function and returns its result. */
+export async function callFor<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.rpc(fn, args);
   if (error) throw error;
+  return data as T;
 }
 
 /** Loads a page's data. `reload` fetches again after a change and keeps showing the old data meanwhile. */
@@ -55,7 +61,10 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
 export type Waiver = { player_id: string; until: string };
 export type ClaimStatus = 'pending' | 'won' | 'lost';
 export type Claim = { id: number; player_id: string; drop_player_id: string | null; bid: number; rank: number; status: ClaimStatus; result: string | null; processed_at: string | null };
-export type Pick = { id: number; season: number; round: number; original_team: number; team_id: number };
+export type Pick = {
+  id: number; season: number; round: number; original_team: number; team_id: number;
+  slot: number | null; overall: number | null; player_id: string | null; picked_at: string | null; auto: boolean;
+};
 export type TradeStatus = 'offered' | 'review' | 'completed' | 'rejected' | 'canceled' | 'vetoed' | 'failed';
 export type TradeItem = { trade_id: number; from_team: number; player_id: string | null; pick_id: number | null };
 export type Trade = {
@@ -63,15 +72,16 @@ export type Trade = {
   created_at: string; review_ends: string | null; done_at: string | null; items: TradeItem[];
 };
 export type Move = { player?: string; pick?: number; from?: number; to?: number };
-export type Transaction = { id: number; kind: 'add' | 'drop' | 'claim' | 'trade'; team_id: number | null; moves: Move[]; bid: number | null; created_at: string };
+export type Transaction = { id: number; kind: 'add' | 'drop' | 'claim' | 'trade' | 'draft'; team_id: number | null; moves: Move[]; bid: number | null; created_at: string };
 
 export const loadLeague = () => rows<League>(supabase.from('leagues').select('id, name, season, scoring, roster_slots, rules').limit(1).single());
-export const loadTeams = () => rows<Team[]>(supabase.from('teams').select('id, name, waiver_priority, faab_left').order('id'));
+export const loadTeams = () => rows<Team[]>(supabase.from('teams').select('id, name, waiver_priority, faab_left, autopick').order('id'));
 export const loadWaivers = () => rows<Waiver[]>(supabase.from('waivers').select('player_id, until'));
 /** Your own team's claims; nobody else's are visible. */
 export const loadClaims = () => rows<Claim[]>(supabase.from('waiver_claims')
   .select('id, player_id, drop_player_id, bid, rank, status, result, processed_at').order('id', { ascending: false }).limit(60));
-export const loadPicks = () => rows<Pick[]>(supabase.from('draft_picks').select('id, season, round, original_team, team_id').order('season').order('round').order('original_team'));
+export const loadPicks = () => rows<Pick[]>(supabase.from('draft_picks')
+  .select('id, season, round, original_team, team_id, slot, overall, player_id, picked_at, auto').order('season').order('round').order('original_team'));
 export const loadTransactions = (limit: number) => rows<Transaction[]>(supabase.from('transactions')
   .select('id, kind, team_id, moves, bid, created_at').order('id', { ascending: false }).limit(limit));
 
@@ -84,6 +94,18 @@ export async function loadTrades() {
   ]);
   return trades.map(t => ({ ...t, items: items.filter(i => i.trade_id === t.id) }));
 }
+
+export type DraftStatus = 'setup' | 'live' | 'paused' | 'complete';
+export type Draft = {
+  season: number; status: DraftStatus; snake: boolean; clock_minutes: number; team_order: number[];
+  deadline: string | null; remaining_seconds: number | null; started_at: string | null; completed_at: string | null;
+};
+export const loadDrafts = () => rows<Draft[]>(supabase.from('drafts')
+  .select('season, status, snake, clock_minutes, team_order, deadline, remaining_seconds, started_at, completed_at').order('season'));
+export const loadDraftRankings = () => rows<{ season: number; player_id: string; rank: number }[]>(supabase.from('draft_rankings')
+  .select('season, player_id, rank').order('rank'));
+/** Your team's draft queue; nobody else's is visible. */
+export const loadQueue = () => rows<{ player_id: string; rank: number }[]>(supabase.from('draft_queue').select('player_id, rank').order('rank'));
 
 /** Offers waiting for your team's answer. */
 export async function countOffers(team: number) {
@@ -99,7 +121,7 @@ export function loadPlayers() {
     const all: Player[] = [];
     for (let from = 0; ; from += 1000) {
       const page = await rows<Player[]>(supabase.from('players')
-        .select('id, name, position, nfl_team, status, injury_status, birth_date, years_exp, active').order('id').range(from, from + 999));
+        .select('id, name, position, nfl_team, status, injury_status, birth_date, years_exp, active, espn_id, college').order('id').range(from, from + 999));
       all.push(...page);
       if (page.length < 1000) return all;
     }

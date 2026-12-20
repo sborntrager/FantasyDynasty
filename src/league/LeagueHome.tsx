@@ -26,6 +26,7 @@ export function LeagueHome() {
       <p className="links">
         <Link to="/league/settings">{canManage ? 'Settings' : 'League settings'}</Link>
         <Link to="/league/members">Members</Link>
+        <Link to="/draft">Rookie draft</Link>
         <Link to="/league/picks">Draft picks</Link>
         <Link to="/league/transactions">Transactions</Link>
       </p>

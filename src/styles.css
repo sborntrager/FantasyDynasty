@@ -286,3 +286,37 @@ button.link { background: none; border: 0; padding: 0; color: var(--green); text
   .trade-sides { grid-template-columns: 1fr; }
   .sections a { font-size: .76rem; }
 }
+/* Rookie draft */
+.draft-banner { margin: 0; padding: 8px clamp(16px,4vw,36px); background: var(--raised); border-top: 1px solid var(--line); color: var(--ink); font-size: .9rem; text-align: center; }
+.draft-status { margin: 0 0 6px; padding: 12px 14px; background: var(--surface); border-left: 2px solid var(--line); color: var(--ink); }
+.draft-status.on-clock { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: baseline; border-left-color: var(--green); }
+.draft-status.mine { border-left-color: var(--signal); background: var(--raised); }
+.draft-status .clock { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 750; color: var(--signal); }
+.draft-setup { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 20px; margin-top: 14px; }
+.draft-setup .year { flex: 1 1 320px; margin: 0; }
+.draft-setup label { display: grid; gap: 5px; font-size: .85rem; color: var(--muted); }
+.draft-setup select { width: auto; }
+.tools small { color: var(--muted); }
+.board-grid { min-width: 1100px; table-layout: fixed; font-size: .8rem; }
+.board-grid th { text-align: center; }
+.board-grid tbody th { width: 36px; color: var(--muted); }
+.board-grid td { padding: 6px; border: 1px solid var(--line); vertical-align: top; height: 64px; }
+.board-grid td small, .board-grid td .owner, .board-grid td strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-grid td .owner { color: var(--muted); }
+.board-grid td strong { color: var(--ink); margin-top: 2px; }
+.board-grid td.made { background: var(--surface); }
+.board-grid td.current { outline: 2px solid var(--signal); outline-offset: -2px; background: var(--raised); }
+.draft-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: clamp(16px, 3vw, 36px); align-items: start; }
+.draft-columns > .section:only-child { grid-column: 1 / -1; }
+.pool-filters { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); }
+.actions-cell { display: flex; gap: 6px; justify-content: end; }
+small.block { display: block; }
+.queue .check { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-weight: 650; }
+.queue .check input { width: 18px; min-height: 0; height: 18px; accent-color: var(--signal); }
+@media(max-width: 900px) {
+  .draft-columns { grid-template-columns: 1fr; }
+}
+@media(max-width: 740px) {
+  .pool-filters { grid-template-columns: 1fr 1fr; }
+  .pool-filters label:first-child { grid-column: 1 / -1; }
+}

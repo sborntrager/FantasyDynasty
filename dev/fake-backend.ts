@@ -9,7 +9,8 @@
 // but has no account yet.
 //
 // A few players start on waivers, with a claim, a trade offer to the commissioner and a trade under review.
-// To skip ahead to the next waiver run and the end of reviews, run `await fakeBackend.runDue()` in the console.
+// To skip ahead to the next waiver run, the end of trade reviews and the end of the pick on the clock, run
+// `await fakeBackend.runDue()` in the console.
 import { PGlite, type Transaction } from '@electric-sql/pglite';
 import type { PlayerSnapshot } from '../src/data';
 import { rankPlayers } from '../src/research/model';
@@ -29,11 +30,13 @@ async function setUp() {
 
   const snapshot: PlayerSnapshot = await (await realFetch(`${import.meta.env.BASE_URL}data/players.json`)).json();
   // Research data has ages, not birthdays; January 1 of the matching year is close enough here.
-  await db.query(`insert into public.players (id, gsis_id, espn_id, yahoo_id, name, position, nfl_team, birth_date, active)
-    select id, gsis_id, espn_id, yahoo_id, name, position, nfl_team, birth_date, true from jsonb_to_recordset($1::jsonb)
-      as r(id text, gsis_id text, espn_id text, yahoo_id text, name text, position text, nfl_team text, birth_date date)`,
+  // Players 22 and younger stand in for the incoming rookie class (years_exp 0).
+  await db.query(`insert into public.players (id, gsis_id, espn_id, yahoo_id, name, position, nfl_team, birth_date, college, years_exp, active)
+    select id, gsis_id, espn_id, yahoo_id, name, position, nfl_team, birth_date, college, case when age <= 22 then 0 else 3 end, true
+    from jsonb_to_recordset($1::jsonb)
+      as r(id text, gsis_id text, espn_id text, yahoo_id text, name text, position text, nfl_team text, birth_date date, college text, age int)`,
   [JSON.stringify(snapshot.players.map(p => ({ id: p.id, gsis_id: p.gsis, espn_id: p.espn, yahoo_id: p.yahoo, name: p.n, position: p.p,
-    nfl_team: p.t, birth_date: `${new Date().getFullYear() - p.age}-01-01` })))]);
+    nfl_team: p.t, birth_date: `${new Date().getFullYear() - p.age}-01-01`, college: null, age: p.age })))]);
 
   const people: [string, string | null, boolean, string][] = [
     ['admin@example.com', null, true, 'IT'],
@@ -86,7 +89,8 @@ Object.assign(window, {
     async runDue() {
       await ready;
       await db.exec(`update public.waivers set until = now() - interval '1 second';
-        update public.trades set review_ends = now() - interval '1 second' where status = 'review';`);
+        update public.trades set review_ends = now() - interval '1 second' where status = 'review';
+        update public.drafts set deadline = now() - interval '1 second' where status = 'live' and deadline is not null;`);
       return (await db.query<{ r: unknown }>('select public.run_due() as r')).rows[0].r;
     },
   },

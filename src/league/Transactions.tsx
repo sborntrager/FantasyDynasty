@@ -25,7 +25,7 @@ const join = (items: string[]) => (items.length <= 2 ? items.join(' and ') : `${
 /** One transaction in plain words. */
 export function describeTransaction(x: Transaction, n: Names) {
   const asset = (m: Transaction['moves'][number]) => (m.player ? n.player(m.player) : n.pick(m.pick!));
-  const added = join(x.moves.filter(m => m.to).map(asset));
+  const added = join(x.moves.filter(m => m.to).map(m => (m.player ? n.player(m.player) : asset(m))));
   const dropped = join(x.moves.filter(m => !m.to).map(asset));
   const team = n.team(x.team_id);
   switch (x.kind) {
@@ -35,6 +35,8 @@ export function describeTransaction(x: Transaction, n: Names) {
       return `${team} claimed ${added} off waivers${x.bid !== null ? ` for $${x.bid}` : ''}${dropped ? ` and dropped ${dropped}` : ''}`;
     case 'drop':
       return `${team} dropped ${dropped}`;
+    case 'draft':
+      return `${team} drafted ${added}${x.moves[0]?.pick ? ` with ${n.pick(x.moves[0].pick)}` : ''}`;
     case 'trade': {
       const teams = [...new Set(x.moves.map(m => m.to!))];
       return `Trade: ${teams.map(t => `${n.team(t)} gets ${join(x.moves.filter(m => m.to === t).map(asset))}`).join('; ')}`;
@@ -53,7 +55,7 @@ export function TransactionList({ transactions, names: n }: { transactions: Tran
   );
 }
 
-const KINDS = [['all', 'All moves'], ['add', 'Free agent adds'], ['claim', 'Waiver claims'], ['drop', 'Drops'], ['trade', 'Trades']] as const;
+const KINDS = [['all', 'All moves'], ['add', 'Free agent adds'], ['claim', 'Waiver claims'], ['drop', 'Drops'], ['trade', 'Trades'], ['draft', 'Draft picks']] as const;
 
 export function Transactions() {
   const { data, error } = useLoad(() => Promise.all([loadTransactions(500), loadTeams(), loadPlayers(), loadPicks()]), []);

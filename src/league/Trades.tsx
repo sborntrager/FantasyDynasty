@@ -212,7 +212,7 @@ function OfferForm({ mine, them, n, spots, players, ratings, picks, original }: 
   const sort = byPositionAndRating(ratings);
   const side = (team: number) => ({
     players: spots.filter(s => s.team_id === team).flatMap(s => (byId.has(s.player_id) ? [byId.get(s.player_id)!] : [])).sort(sort),
-    picks: picks.filter(p => p.team_id === team),
+    picks: picks.filter(p => p.team_id === team && !p.player_id),
   });
   const toggle = (k: string) => setChosen(prev => {
     const next = new Set(prev);

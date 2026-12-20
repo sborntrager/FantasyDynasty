@@ -47,6 +47,20 @@ export function describe(entry: Entry, who: string): string {
       return `${who} set the waiver order: ${list(d.teams as string[])}`;
     case 'faab set':
       return `${who} set ${d.team}’s FAAB from $${d.from} to $${d.to}`;
+    case 'draft set up':
+      return `${who} set up the ${d.season} draft: ${list(d.order as string[])} pick first${d.snake ? ', snake order' : ''}`;
+    case 'draft started':
+      return `${who} started the ${d.season} draft`;
+    case 'draft paused':
+      return `${who} paused the ${d.season} draft`;
+    case 'draft resumed':
+      return `${who} resumed the ${d.season} draft`;
+    case 'draft completed':
+      return `The ${d.season} draft is complete`;
+    case 'draft pick undone':
+      return `${who} undid the ${d.pick} pick (${d.player})`;
+    case 'draft rankings loaded':
+      return `${who} loaded rankings for the ${d.season} draft (${d.players} players)`;
     case 'pick moved':
       return `${who} moved the ${d.pick} pick from ${d.from} to ${d.to}`;
     default:

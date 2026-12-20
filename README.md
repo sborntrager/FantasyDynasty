@@ -36,9 +36,9 @@ npm install
 npm run dev
 ```
 
-Then open the address it prints. To try the league pages without touching the real database, add `?fake` (http://localhost:5173/?fake): the real migrations run in the browser with 12 test teams. Sign in as `commish@example.com` with any password; the other test accounts are listed at the top of `dev/fake-backend.ts`. To run waivers and end trade reviews without waiting, enter `await fakeBackend.runDue()` in the browser console.
+Then open the address it prints. To try the league pages without touching the real database, add `?fake` (http://localhost:5173/?fake): the real migrations run in the browser with 12 test teams. Sign in as `commish@example.com` with any password; the other test accounts are listed at the top of `dev/fake-backend.ts`. To run waivers, end trade reviews and run out the draft clock without waiting, enter `await fakeBackend.runDue()` in the browser console.
 
-`npm test` runs the model and database tests (the database tests run Postgres in-process, no Docker needed); `npm run build` makes the production site in `dist/`.
+`npm test` runs the model and database tests (the database tests run Postgres in-process, no Docker needed; on a machine short of memory add `-- --no-file-parallelism`); `npm run build` makes the production site in `dist/`.
 
 ## Data
 
@@ -83,14 +83,19 @@ Then in Authentication → Users → **Add user → Create new user**, enter the
 
 **Adding someone.** On the site, go to Members and add their email and role. Then in Supabase → Authentication → Users → **Add user → Create new user**, enter the same email and a temporary password with **Auto Confirm User** checked, and send them the password.
 
-**Resetting a password.** Run this in the Supabase SQL Editor with their email and a temporary password. Never put a password, or its hash, in a migration or anywhere else in this repo: it's public.
+**Resetting a password.** Run this in the Supabase SQL Editor with their email and a temporary password. It should return one row; none means no account has that email. They sign in with the temporary password and change it on the Account page. Never put a password, or its hash, in a migration or anywhere else in this repo: it's public.
 
 ```sql
-update auth.users set encrypted_password = extensions.crypt('temporary-password', extensions.gen_salt('bf'))
-where email = lower('person@example.com');
+update auth.users
+set encrypted_password = extensions.crypt('temporary-password', extensions.gen_salt('bf')),
+    email_confirmed_at = coalesce(email_confirmed_at, now())
+where email = lower('person@example.com')
+returning email, email_confirmed_at;
 ```
 
-**Waivers and trade reviews** run every 5 minutes in the database (`pg_cron`, set up by the migrations). Dropped players clear waivers at 3 AM Eastern; add-limit weeks start Wednesday. Site admins see the last run on the Members page.
+**Waivers, trade reviews and draft clocks** run every 5 minutes in the database (`pg_cron`, set up by the migrations); the draft room also checks the clock the moment it runs out. Dropped players clear waivers at 3 AM Eastern; add-limit weeks start Wednesday. Site admins see the last run on the Members page.
+
+**Rookie draft.** The commissioner sets the order and clock in the draft room (League → Rookie draft) and loads rankings from the College draft board once the NFL draft has added the rookies to the player list. Rookies are matched by their ESPN ID, which carries over from college. During the draft the commissioner can pause, undo the latest pick, or make any pick on the clock, which is also how a draft held offline is entered.
 
 **Public sign-up** should be off: Supabase → Authentication → Sign In / Providers → turn off **Allow new users to sign up**. Accounts you add in the dashboard still work.
 
