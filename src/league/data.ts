@@ -9,6 +9,7 @@ export type SlotKey = 'QB' | 'RB' | 'WR' | 'TE' | 'FLEX' | 'SUPERFLEX' | 'BN' | 
 export type Rules = {
   waiver_type: 'rolling' | 'faab'; faab_budget: number; waiver_days: number; weekly_adds: number; season_adds: number;
   trade_review: 'none' | 'commissioner' | 'vote'; review_days: number; veto_votes: number; trade_deadline: string | null; draft_rounds: number;
+  regular_weeks: number;
 };
 export type League = { id: number; name: string; season: number; scoring: Record<string, number>; roster_slots: Record<SlotKey, number>; rules: Rules };
 export type Team = { id: number; name: string; waiver_priority: number; faab_left: number; autopick: boolean };
@@ -106,6 +107,61 @@ export const loadDraftRankings = () => rows<{ season: number; player_id: string;
   .select('season, player_id, rank').order('rank'));
 /** Your team's draft queue; nobody else's is visible. */
 export const loadQueue = () => rows<{ player_id: string; rank: number }[]>(supabase.from('draft_queue').select('player_id, rank').order('rank'));
+
+// Season: NFL games, the league schedule, lineups and scores ------------------------------------
+
+export type GameStatus = 'scheduled' | 'in_progress' | 'final';
+export type NflGame = {
+  id: string; season: number; week: number; home: string; away: string; kickoff: string; status: GameStatus;
+  home_score: number | null; away_score: number | null; detail: string | null;
+};
+export type SlotScore = { slot: SlotKey; player_id: string | null; points: number | null };
+export type TeamWeek = { team_id: number; points: number; starters: SlotScore[]; bench: { player_id: string; points: number | null }[] };
+export type MatchupResult = {
+  id: number; week: number; home_team: number; away_team: number; home_points: number; away_points: number; final: boolean;
+};
+export type Standing = { team_id: number; wins: number; losses: number; ties: number; points_for: number; points_against: number };
+
+export const loadGames = (season: number) => rows<NflGame[]>(supabase.from('nfl_games')
+  .select('id, season, week, home, away, kickoff, status, home_score, away_score, detail').eq('season', season).order('kickoff'));
+export const loadWeekScores = (season: number, week: number) => callFor<TeamWeek[]>('week_scores', { target_season: season, target_week: week });
+export const loadSeasonMatchups = (season: number) => callFor<MatchupResult[]>('season_matchups', { target_season: season });
+export const loadStandings = (season: number) => callFor<Standing[]>('standings', { target_season: season });
+export const loadAverages = async (season: number) =>
+  new Map((await callFor<{ player_id: string; games: number; average: number }[]>('season_averages', { target_season: season }))
+    .map(a => [a.player_id, a]));
+
+/** Lineup slots in display order. */
+export const STARTER_SLOTS: SlotKey[] = ['QB', 'RB', 'WR', 'TE', 'FLEX', 'SUPERFLEX'];
+export const SLOT_NAMES: Partial<Record<SlotKey, string>> = { FLEX: 'W/R/T', SUPERFLEX: 'Q/W/R/T' };
+export const fitsSlot = (slot: SlotKey, position: Position) =>
+  slot === 'FLEX' ? ['RB', 'WR', 'TE'].includes(position) : slot === 'SUPERFLEX' ? true : slot === position;
+
+/** The week being played: the first with a game not yet final, else the last one (as the database decides). */
+export function currentWeek(games: NflGame[]) {
+  const open = games.filter(g => g.status !== 'final').map(g => g.week);
+  return open.length ? Math.min(...open) : games.length ? Math.max(...games.map(g => g.week)) : 1;
+}
+
+/** A player's NFL game in a week, or undefined on a bye. */
+export const gameOf = (player: Player, games: NflGame[], week: number) =>
+  games.find(g => g.week === week && !!player.nfl_team && (g.home === player.nfl_team || g.away === player.nfl_team));
+
+export const hasKickedOff = (game: NflGame | undefined, now = Date.now()) => !!game && Date.parse(game.kickoff) <= now;
+
+/** “@ BUF Sun 1:00 PM”, “W 27-20 vs MIA”, “Q3 4:09 · 14-10 @ KC”, or “Bye”. */
+export function gameLine(player: Player, game: NflGame | undefined) {
+  if (!game) return 'Bye';
+  const home = game.home === player.nfl_team;
+  const opponent = `${home ? 'vs' : '@'} ${home ? game.away : game.home}`;
+  const [mine, theirs] = home ? [game.home_score, game.away_score] : [game.away_score, game.home_score];
+  if (game.status === 'scheduled') {
+    return `${opponent} ${new Date(game.kickoff).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`;
+  }
+  const score = `${mine ?? 0}-${theirs ?? 0}`;
+  if (game.status === 'in_progress') return `${game.detail ?? 'Live'} · ${score} ${opponent}`;
+  return `${mine! > theirs! ? 'W' : mine! < theirs! ? 'L' : 'T'} ${score} ${opponent}`;
+}
 
 /** Offers waiting for your team's answer. */
 export async function countOffers(team: number) {

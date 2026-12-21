@@ -320,3 +320,29 @@ small.block { display: block; }
   .pool-filters { grid-template-columns: 1fr 1fr; }
   .pool-filters label:first-child { grid-column: 1 / -1; }
 }
+/* Season: lineups, matchups, scoreboard */
+.lineup .heading { margin-bottom: 6px; }
+.lineup-table td.slot { width: 74px; color: var(--muted); font-size: .8rem; font-weight: 700; white-space: nowrap; }
+.lineup-table select { min-height: 36px; padding-block: 4px; width: 100%; max-width: 320px; }
+.lineup-table .game { color: var(--muted); white-space: nowrap; }
+.bench { margin-top: 8px; }
+.week-nav { display: flex; align-items: center; justify-content: center; gap: 16px; margin: 0 0 16px; }
+.week-nav .button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; color: var(--ink); text-decoration: none; }
+.week-nav span { min-width: 44px; }
+.matchup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(14px, 3vw, 32px); align-items: start; }
+.team-card { min-width: 0; }
+.team-card-head { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 12px; padding: 12px; background: var(--surface); border-top: 2px solid var(--signal); }
+.team-card-head .score { font-family: var(--display); font-size: clamp(1.8rem, 5vw, 2.6rem); font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; grid-row: span 2; }
+.team-card-head small { grid-column: 1; }
+.team-card .lineup-table td.slot { width: 56px; }
+.matchups { list-style: none; padding: 0; margin: 8px 0 0; border-top: 1px solid var(--line); }
+.matchup-line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr); gap: 12px; align-items: center; padding: 12px 4px; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+.matchup-line:hover { background: var(--surface); }
+.matchup-line span:last-child { text-align: right; }
+.matchup-line .num { font-variant-numeric: tabular-nums; min-width: 56px; text-align: center; font-weight: 700; }
+.mobile-game { display: none; }
+@media(max-width: 740px) {
+  .matchup { grid-template-columns: 1fr; }
+  .lineup-table .game { display: none; }
+  .mobile-game { display: block; }
+}

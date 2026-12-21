@@ -99,6 +99,14 @@ returning email, email_confirmed_at;
 
 **Public sign-up** should be off: Supabase → Authentication → Sign In / Providers → turn off **Allow new users to sign up**. Accounts you add in the dashboard still work.
 
+**Season.** Fantasy weeks are NFL regular-season weeks. Lineups lock player by player at kickoff, and fantasy points are always computed from stat lines and the league's scoring, so stat corrections flow through on their own. The commissioner makes the season's schedule (League → Schedule) once the NFL schedule is in. Standings count a week once all its NFL games are final, ranked by win percentage, then points for.
+
 ## Deploy
 
-Every push to `main` tests, builds, applies any new database migrations, and publishes the site to GitHub Pages. The **Sync players** workflow copies NFL players from Sleeper into the database every morning.
+Every push to `main` tests, builds, applies any new database migrations, and publishes the site to GitHub Pages. Scheduled workflows keep the data current:
+
+| Workflow | When | Does |
+| --- | --- | --- |
+| **Sync players** | Every morning | NFL players from Sleeper, then the season's NFL schedule and final stats from nflverse (`data/sync_season.py daily`), which carry the week's stat corrections |
+| **Live stats** | Every 5 minutes, 13:00–05:59 UTC | This week's game status and ESPN box scores for games in progress or just finished (`data/sync_season.py live`). Live lines lack 2-point conversions until the next morning's nflverse lines replace them |
+| **Refresh data** | Tuesday mornings | The Research data in `public/data` |

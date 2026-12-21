@@ -8,6 +8,7 @@ import { AuthProvider, RequireLeague, useAuth } from './auth';
 import { Layout, RouteError } from './Layout';
 import { DraftRoom } from './league/Draft';
 import { LeagueHome } from './league/LeagueHome';
+import { MatchupPage, Schedule, Scoreboard } from './league/Matchup';
 import { Members } from './league/Members';
 import { Picks } from './league/Picks';
 import { Players } from './league/Players';
@@ -48,6 +49,9 @@ const router = createHashRouter([
       { path: 'league/picks', element: league(<Picks />) },
       { path: 'league/transactions', element: league(<Transactions />) },
       { path: 'draft', element: league(<DraftRoom />) },
+      { path: 'matchup/:week?/:team?', element: league(<MatchupPage />) },
+      { path: 'scoreboard/:week?', element: league(<Scoreboard />) },
+      { path: 'league/schedule', element: league(<Schedule />) },
       { path: 'trades', element: league(<Trades />) },
       { path: 'trades/new/:teamId', element: league(<TradeBuilder />) },
       { path: 'team/:teamId?', element: league(<TeamPage />) },

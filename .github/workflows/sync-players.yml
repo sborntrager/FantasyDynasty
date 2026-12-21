@@ -1,5 +1,5 @@
-# Copies NFL offensive players from Sleeper into the league database every morning.
-# The daily request also keeps the free Supabase project from pausing for inactivity.
+# Every morning: NFL players from Sleeper, then the season's schedule and final stats (nflverse, with
+# stat corrections). The daily requests also keep the free Supabase project from pausing for inactivity.
 name: Sync players
 
 on:
@@ -13,10 +13,14 @@ permissions:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - name: Sync players from Sleeper
         env:
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
         run: python3 data/sync_players.py
+      - name: Sync the NFL schedule and final stats
+        env:
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: python3 data/sync_season.py daily

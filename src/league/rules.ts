@@ -27,6 +27,7 @@ export const RULE_NUMBERS: [key: keyof Rules, label: string, min: number, max: n
   ['weekly_adds', 'Adds per week', 0, 50, '0 = no limit. Weeks start Wednesday'], ['season_adds', 'Adds per season', 0, 500, '0 = no limit'],
   ['review_days', 'Review days', 1, 7], ['veto_votes', 'Votes to veto', 1, 11],
   ['draft_rounds', 'Rookie draft rounds', 1, 10, 'Picks exist for the next three drafts'],
+  ['regular_weeks', 'Regular season weeks', 1, 18, 'Fantasy weeks follow NFL weeks, starting with week 1'],
 ];
 
 export const RULE_LABELS: Record<keyof Rules, string> = {

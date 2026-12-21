@@ -2,19 +2,27 @@ import { Link } from 'react-router';
 import { useAuth } from '../auth';
 import { supabase } from '../supabase';
 import { describe, type Entry } from './activity';
-import { loadLeague, loadMembers, loadPicks, loadPlayers, loadSpots, loadTeams, loadTransactions, memberName, rows, useLoad, when } from './data';
+import { loadLeague, loadMembers, loadPicks, loadPlayers, loadSpots, loadStandings, loadTeams, loadTransactions, memberName, rows, useLoad, when } from './data';
 import { nameLookup, TransactionList } from './Transactions';
 import { LoadError, Loading } from './ui';
 
 export function LeagueHome() {
   const { canManage } = useAuth();
-  const { data, error } = useLoad(() => Promise.all([loadLeague(), loadTeams(), loadMembers(), loadSpots(),
-    rows<Entry[]>(supabase.from('audit_log').select('id, action, details, actor, created_at').order('id', { ascending: false }).limit(30)),
-    loadTransactions(10), loadPlayers(), loadPicks()]), []);
+  const { data, error } = useLoad(async () => {
+    const league = await loadLeague();
+    return Promise.all([league, loadTeams(), loadMembers(), loadSpots(),
+      rows<Entry[]>(supabase.from('audit_log').select('id, action, details, actor, created_at').order('id', { ascending: false }).limit(30)),
+      loadTransactions(10), loadPlayers(), loadPicks(), loadStandings(league.season)] as const);
+  }, []);
 
   if (error) return <LoadError error={error} />;
   if (!data) return <Loading />;
-  const [league, teams, members, spots, activity, transactions, players, picks] = data;
+  const [league, , members, spots, activity, transactions, players, picks, standings] = data;
+  // Teams in standings order once games have been played; record shown with ties only if any.
+  const played = standings.some(s => s.wins + s.losses + s.ties > 0);
+  const anyTies = standings.some(s => s.ties > 0);
+  const teams = played ? standings.map(s => data[1].find(t => t.id === s.team_id)!).filter(Boolean) : data[1];
+  const record = new Map(standings.map(s => [s.team_id, s]));
   const faab = league.rules.waiver_type === 'faab';
   const manager = (team: number) => members.find(m => m.team_id === team);
   const names = new Map(members.map(m => [m.user_id, memberName(m)]));
@@ -26,6 +34,8 @@ export function LeagueHome() {
       <p className="links">
         <Link to="/league/settings">{canManage ? 'Settings' : 'League settings'}</Link>
         <Link to="/league/members">Members</Link>
+        <Link to="/league/schedule">Schedule</Link>
+        <Link to="/scoreboard">Scoreboard</Link>
         <Link to="/draft">Rookie draft</Link>
         <Link to="/league/picks">Draft picks</Link>
         <Link to="/league/transactions">Transactions</Link>
@@ -33,17 +43,28 @@ export function LeagueHome() {
 
       <div className="scroll">
         <table className="people" aria-label="Teams">
-          <thead><tr><th scope="col">Team</th><th scope="col">Manager</th><th scope="col" className="num">Players</th>
+          <thead><tr>
+            {played && <th scope="col" className="num">#</th>}
+            <th scope="col">Team</th><th scope="col">Manager</th>
+            {played && <><th scope="col" className="num">{anyTies ? 'W-L-T' : 'W-L'}</th><th scope="col" className="num">PF</th><th scope="col" className="num when">PA</th></>}
+            <th scope="col" className="num when">Players</th>
             <th scope="col" className="num">Waiver</th>{faab && <th scope="col" className="num">FAAB</th>}</tr></thead>
           <tbody>
-            {teams.map(team => {
+            {teams.map((team, i) => {
               const m = manager(team.id);
               const count = spots.filter(s => s.team_id === team.id).length;
+              const r = record.get(team.id);
               return (
                 <tr key={team.id}>
+                  {played && <td className="num">{i + 1}</td>}
                   <td><Link className="strong" to={`/team/${team.id}`}>{team.name}</Link></td>
                   <td>{m ? memberName(m) : <span className="muted">No manager</span>}</td>
-                  <td className="num">{count}</td>
+                  {played && r && <>
+                    <td className="num">{r.wins}-{r.losses}{anyTies ? `-${r.ties}` : ''}</td>
+                    <td className="num">{Number(r.points_for).toFixed(1)}</td>
+                    <td className="num when">{Number(r.points_against).toFixed(1)}</td>
+                  </>}
+                  <td className="num when">{count}</td>
                   <td className="num">{team.waiver_priority}</td>
                   {faab && <td className="num">${team.faab_left}</td>}
                 </tr>

@@ -47,6 +47,8 @@ export function describe(entry: Entry, who: string): string {
       return `${who} set the waiver order: ${list(d.teams as string[])}`;
     case 'faab set':
       return `${who} set ${d.team}’s FAAB from $${d.from} to $${d.to}`;
+    case 'schedule made':
+      return `${who} made the ${d.season} schedule (${d.weeks} ${d.weeks === 1 ? 'week' : 'weeks'})`;
     case 'draft set up':
       return `${who} set up the ${d.season} draft: ${list(d.order as string[])} pick first${d.snake ? ', snake order' : ''}`;
     case 'draft started':

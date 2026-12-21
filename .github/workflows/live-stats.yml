@@ -1,0 +1,26 @@
+# Live scoring: every 5 minutes through the hours NFL games are played (13:00–05:59 UTC), this week's game
+# status and ESPN box scores for games in progress or just finished. Exits quickly when nothing is on.
+name: Live stats
+
+on:
+  schedule:
+    - cron: '*/5 0-5,13-23 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-stats
+  cancel-in-progress: false
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Sync live game status and box scores
+        env:
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: python3 data/sync_season.py live

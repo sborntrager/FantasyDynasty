@@ -9,11 +9,13 @@
 // but has no account yet.
 //
 // A few players start on waivers, with a claim, a trade offer to the commissioner and a trade under review.
+// The 2026 season is made up: weeks 1–14 played, week 15 under way (some games final, some live, some later),
+// with a schedule, week 1 lineups that carry over, and stat lines scaled to each player's projection.
 // To skip ahead to the next waiver run, the end of trade reviews and the end of the pick on the clock, run
 // `await fakeBackend.runDue()` in the console.
 import { PGlite, type Transaction } from '@electric-sql/pglite';
 import type { PlayerSnapshot } from '../src/data';
-import { rankPlayers } from '../src/research/model';
+import { model, rankPlayers } from '../src/research/model';
 import { MIGRATIONS, SUPABASE_STUB } from '../supabase/local';
 
 const PROJECT = import.meta.env.VITE_SUPABASE_URL as string;
@@ -72,6 +74,64 @@ async function setUp() {
     $2, '{}', 'Upgrade at receiver?')`, [[player(3, 1)], [player(1, 2)]]);
   await asUser(6, `select public.propose_trade(6, $1, '{}', $2, '{}')`, [[player(5, 3)], [player(6, 4)]]);
   await asUser(7, `select public.accept_trade((select max(id) from public.trades))`);
+  await seedSeason(snapshot, ranked.slice(0, 168));
+}
+
+/** A made-up 2026 NFL season with stats for rostered players, the league schedule and week 1 lineups. */
+async function seedSeason(snapshot: PlayerSnapshot, rostered: string[]) {
+  const codes = [...new Set(snapshot.players.map(p => p.t).filter(Boolean))].sort();
+  if (codes.length % 2) codes.pop();
+  const now = Date.now();
+  const hour = 3_600_000;
+  const games: { id: string; week: number; home: string; away: string; status: string; [key: string]: unknown }[] = [];
+  for (let week = 1; week <= 18; week++) {
+    const rest = codes.slice(1);
+    const rotation = [codes[0], ...rest.slice((week - 1) % rest.length), ...rest.slice(0, (week - 1) % rest.length)];
+    for (let i = 0; i < codes.length / 2; i++) {
+      const kickoff = week < 15 ? now - (15 - week) * 168 * hour : week === 15 ? now + [-5, -1, 3][i % 3] * hour : now + (week - 15) * 168 * hour;
+      const status = kickoff <= now - 4 * hour ? 'final' : kickoff <= now ? 'in_progress' : 'scheduled';
+      const score = (n: number) => (status === 'scheduled' ? null : 10 + (n % 25));
+      games.push({ id: `g${week}-${i}`, season: 2026, week, home: rotation[i], away: rotation[codes.length - 1 - i],
+        kickoff: new Date(kickoff).toISOString(), status, home_score: score(week * 7 + i * 3), away_score: score(week * 5 + i * 11),
+        detail: status === 'final' ? 'Final' : status === 'in_progress' ? 'Q3 7:12' : null });
+    }
+  }
+  await db.query('select public.sync_games($1)', [JSON.stringify(games)]);
+
+  // Stat lines around each player's model projection; live games count half.
+  const random = (seed: number) => { const x = Math.sin(seed) * 10000; return x - Math.floor(x); };
+  const byId = new Map(snapshot.players.map(p => [p.id, p]));
+  const lines = [];
+  for (const id of rostered) {
+    const p = byId.get(id)!;
+    const ppg = model(p).projected[0];
+    for (const g of games.filter(g => g.status !== 'scheduled' && (g.home === p.t || g.away === p.t))) {
+      const seed = Number(id) * 31 + g.week;
+      const f = ppg * (g.status === 'in_progress' ? 0.5 : 1) * (0.4 + 1.2 * random(seed));
+      const td = (chance: number) => (random(seed + 7) < chance ? 1 : 0);
+      const stats = p.p === 'QB' ? { pass_yd: Math.round(f * 12), pass_td: Math.round(f / 8), pass_int: td(0.3), rush_yd: Math.round(f) }
+        : p.p === 'RB' ? { rush_yd: Math.round(f * 4), rush_td: td(0.35), rec: Math.round(f / 6), rec_yd: Math.round(f * 1.5) }
+          : { rec: Math.round(f / 3), rec_yd: Math.round(f * 5), rec_td: td(0.3) };
+      lines.push({ season: 2026, week: g.week, espn_id: p.espn, gsis_id: p.gsis, stats });
+    }
+  }
+  await db.query(`select public.sync_stats($1, 'nflverse')`, [JSON.stringify(lines)]);
+
+  // The commissioner makes the schedule and sets every team's week 1 lineup from its best projected players.
+  await asUser(2, 'select public.generate_schedule(2026)');
+  const { rows: spots } = await db.query<{ team_id: number; player_id: string }>(`select team_id::int, player_id from public.roster_spots where status = 'active'`);
+  for (let team = 1; team <= 12; team++) {
+    const pool = spots.filter(s => s.team_id === team).map(s => byId.get(s.player_id)!).filter(Boolean)
+      .sort((a, b) => model(b).projected[0] - model(a).projected[0]);
+    const take = (fits: (pos: string) => boolean) => {
+      const i = pool.findIndex(p => fits(p.p));
+      return i < 0 ? null : pool.splice(i, 1)[0].id;
+    };
+    const starters = { QB: [take(p => p === 'QB')], RB: [take(p => p === 'RB'), take(p => p === 'RB')],
+      WR: [take(p => p === 'WR'), take(p => p === 'WR'), take(p => p === 'WR')], TE: [take(p => p === 'TE')],
+      FLEX: [take(p => p !== 'QB')] };
+    await asUser(2, 'select public.set_lineup($1, 2026, 1, $2)', [team, JSON.stringify(starters)]);
+  }
 }
 
 /** Runs SQL as fake account n, as the Data API would. */
@@ -211,12 +271,12 @@ async function select(tx: Transaction, table: string, params: URLSearchParams, r
 }
 
 async function rpc(tx: Transaction, name: string, args: Record<string, unknown>) {
-  const { rows } = await tx.query<{ names: string[] | null; types: string[]; returns: string }>(`
+  const { rows } = await tx.query<{ names: string[] | null; types: string[]; returns: string; set: boolean }>(`
     select p.proargnames as names, array(select format_type(t, null) from unnest(p.proargtypes::oid[]) t) as types,
-           format_type(p.prorettype, null) as returns
+           format_type(p.prorettype, null) as returns, p.proretset as set
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = $1`, [name]);
   if (!rows.length) return json({ code: 'PGRST202', message: `Could not find the function public.${name}`, details: null, hint: null }, 404);
-  const { names, types, returns } = rows[0];
+  const { names, types, returns, set } = rows[0];
   const values: unknown[] = [];
   const parts = Object.entries(args).map(([key, value]) => {
     const type = types[(names ?? []).indexOf(key)];
@@ -237,6 +297,7 @@ async function rpc(tx: Transaction, name: string, args: Record<string, unknown>)
     await tx.query(`select ${call}`, values);
     return new Response(null, { status: 204 });
   }
+  if (set) return json((await tx.query<{ r: unknown }>(`select coalesce(json_agg(x), '[]') as r from ${call} x`, values)).rows[0].r);
   return json((await tx.query<{ r: unknown }>(`select to_json(${call}) as r`, values)).rows[0].r);
 }
 

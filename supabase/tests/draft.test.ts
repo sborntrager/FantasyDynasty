@@ -94,7 +94,7 @@ describe('making picks', () => {
     expect((await current()).team_id).toBe(4);
 
     await expireClock();
-    expect(await t.asService('select public.run_due() as r')).toEqual([{ r: { claims: 0, trades: 0, picks: 1 } }]);
+    expect(await t.asService('select public.run_due() as r')).toEqual([{ r: { claims: 0, trades: 0, picks: 1, lineups: 0 } }]);
     expect((await picked())[1]).toEqual({ team: 4, player_id: 'r5', auto: true });
     expect(await draft()).toEqual({ status: 'live', on_clock: true }); // team 1's clock is running
   });

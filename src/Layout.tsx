@@ -38,6 +38,7 @@ function Header() {
           // On phones this row becomes a tab bar along the bottom of the screen.
           <div className="routes sections">
             <Section to={myTeam} active={pathname === myTeam}>My team</Section>
+            <Section to="/matchup" active={pathname.startsWith('/matchup') || pathname.startsWith('/scoreboard')}>Matchup</Section>
             <Section to="/players" active={pathname.startsWith('/players')}>Players</Section>
             <Section to="/trades" active={pathname.startsWith('/trades')}>
               <span>Trades{offers > 0 && <span className="badge" aria-label={`, ${offers} ${offers === 1 ? 'offer' : 'offers'} waiting`}>{offers}</span>}</span>

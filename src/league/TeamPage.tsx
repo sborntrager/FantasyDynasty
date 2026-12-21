@@ -7,6 +7,7 @@ import {
   type Claim, type League, type Pick, type Player, type RosterStatus, type Spot, type Team, type Waiver,
 } from './data';
 import { matchLines, normalize, type LineMatch } from './match';
+import { LineupSection } from './Lineup';
 import { MoveForm, type RosterEntry } from './MoveForm';
 import { LoadError, Loading, PlayerName, useAction } from './ui';
 
@@ -61,6 +62,9 @@ function TeamView({ id }: { id: number }) {
         {!mine && access.teamId && <Link className="button small" to={`/trades/new/${id}`}>Propose a trade</Link>}
         {canManage && <button type="button" className="button small" aria-pressed={editing} onClick={() => setEditing(!editing)}>{editing ? 'Done editing' : 'Edit roster (commissioner)'}</button>}
       </p>
+      <LineupSection league={league} team={team} active={roster.filter(r => r.spot.status === 'active').map(r => r.player)} ratings={ratings}
+        editable={mine || canManage} commissioner={canManage} />
+      <h2 className="subhead section">Roster</h2>
       {STATUSES.filter(s => s === 'active' || count(s) > 0).map(status => (
         <section key={status} className="roster" aria-label={`${STATUS_NAMES[status]} players`}>
           {status !== 'active' && <h2 className="subhead">{STATUS_NAMES[status]}</h2>}

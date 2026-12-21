@@ -124,6 +124,9 @@ function SettingsForm({ league, onSaved }: { league: League; onSaved: () => void
             </label>
           </div>
 
+          <h2 className="subhead section">Season</h2>
+          <div className="number-grid">{numberField('regular_weeks')}</div>
+
           <h2 className="subhead section">Rookie draft</h2>
           <div className="number-grid">{numberField('draft_rounds')}</div>
 
