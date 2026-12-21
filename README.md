@@ -107,6 +107,6 @@ Every push to `main` tests, builds, applies any new database migrations, and pub
 
 | Workflow | When | Does |
 | --- | --- | --- |
-| **Sync players** | Every morning | NFL players from Sleeper, then the season's NFL schedule and final stats from nflverse (`data/sync_season.py daily`), which carry the week's stat corrections |
+| **Sync players** | Every morning | NFL players from Sleeper (NFL and ESPN IDs Sleeper lacks come from the DynastyProcess ID map, so stats match players), then the season's NFL schedule and final stats from nflverse (`data/sync_season.py daily`), which carry the week's stat corrections |
 | **Live stats** | Every 5 minutes, 13:00–05:59 UTC | This week's game status and ESPN box scores for games in progress or just finished (`data/sync_season.py live`). Live lines lack 2-point conversions until the next morning's nflverse lines replace them |
 | **Refresh data** | Tuesday mornings | The Research data in `public/data` |
