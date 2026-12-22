@@ -48,7 +48,9 @@ function Header() {
             <Section to="/trades" active={pathname.startsWith('/trades')}>
               <span>Trades{offers > 0 && <span className="badge" aria-label={`, ${offers} ${offers === 1 ? 'offer' : 'offers'} waiting`}>{offers}</span>}</span>
             </Section>
-            <Section to="/league" active={pathname.startsWith('/league') || pathname === '/draft' || (pathname.startsWith('/team') && pathname !== myTeam)}>League</Section>
+            <Section to="/league" active={(pathname.startsWith('/league') && !pathname.startsWith('/league/battle')) || pathname === '/draft'
+              || (pathname.startsWith('/team') && pathname !== myTeam)}>League</Section>
+            <Section to="/league/battle" active={pathname.startsWith('/league/battle')}><span><span className="wide">Sunday </span>Battle</span></Section>
             <Section to="/research/nfl" active={research}>Research</Section>
           </div>
         ) : (

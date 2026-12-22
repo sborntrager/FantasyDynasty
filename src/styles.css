@@ -436,3 +436,15 @@ details > summary { cursor: pointer; }
 .battle-team li small { color: var(--muted); }
 .battle-team .num { font-variant-numeric: tabular-nums; }
 .battle td.when { white-space: nowrap; }
+/* "Sunday Battle" in the menu reads "Battle" where space is short */
+@media(max-width: 900px) {
+  .sections .wide { display: none; }
+}
+/* Seven menu tabs: tighter spacing between phone and wide screens keeps room for the league name */
+@media(min-width: 741px) and (max-width: 1100px) {
+  .top nav, .routes { gap: 16px; }
+  .routes a { font-size: .88rem; }
+}
+@media(max-width: 380px) {
+  .sections a { font-size: .72rem; }
+}
