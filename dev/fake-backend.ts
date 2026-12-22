@@ -13,6 +13,9 @@
 // with a schedule, week 1 lineups that carry over, and stat lines scaled to each player's projection.
 // To skip ahead to the next waiver run, the end of trade reviews and the end of the pick on the clock, run
 // `await fakeBackend.runDue()` in the console.
+//
+// ?fake=draft, ?fake=week9 and ?fake=end open the season rehearsal's saved league instead (real 2026 stats):
+// the same accounts, with manager1@example.com through manager10@example.com running teams 3 to 12.
 import { PGlite, type Transaction } from '@electric-sql/pglite';
 import type { PlayerSnapshot } from '../src/data';
 import { model, rankPlayers } from '../src/research/model';
@@ -23,8 +26,29 @@ const CODE = '123456';
 const realFetch = window.fetch.bind(window);
 const userId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
-const db = new PGlite();
-const ready = setUp();
+// ?fake=draft, ?fake=week9 or ?fake=end opens a database saved by the season rehearsal (npm run rehearsal)
+// instead, with the clock set to the moment it was saved.
+const snapshot = new URLSearchParams(location.search).get('fake');
+const saved = snapshot ? await openSnapshot(snapshot) : undefined;
+const db = saved ? new PGlite({ loadDataDir: saved }) : new PGlite();
+const ready = saved ? db.waitReady : setUp();
+
+async function openSnapshot(name: string) {
+  const file = (path: string) => realFetch(`/dev/rehearsal-data/${name}.${path}`).then(r => {
+    if (!r.ok) throw new Error(`No rehearsal snapshot “${name}”: run npm run rehearsal first.`);
+    return r;
+  });
+  const { at } = await (await file('json')).json() as { at: string };
+  // Everything that reads the time, the database included, sees the saved moment, then time runs on.
+  const RealDate = Date;
+  const offset = Date.parse(at) - RealDate.now();
+  const now = () => RealDate.now() + offset;
+  globalThis.Date = new Proxy(RealDate, {
+    construct: (target, args) => (args.length ? Reflect.construct(target, args) : new target(now())),
+    get: (target, key) => (key === 'now' ? now : Reflect.get(target, key)),
+  });
+  return (await file('tar.gz')).blob();
+}
 
 async function setUp() {
   await db.exec(SUPABASE_STUB);
@@ -334,4 +358,4 @@ window.fetch = async (input, init) => {
 };
 
 await ready;
-console.info('Local test backend ready. Sign in as commish@example.com with any password.');
+console.info(`Local test backend ready${snapshot ? ` (rehearsal snapshot “${snapshot}”, ${new Date().toString()})` : ''}. Sign in as commish@example.com with any password.`);

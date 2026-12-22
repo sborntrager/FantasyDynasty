@@ -40,6 +40,20 @@ Then open the address it prints. To try the league pages without touching the re
 
 `npm test` runs the model and database tests (the database tests run Postgres in-process, no Docker needed; on a machine short of memory add `-- --no-file-parallelism`); `npm run build` makes the production site in `dist/`.
 
+### Season rehearsal
+
+A made-up 12-team league plays the real 2026 NFL season on the real migrations, with a simulated clock: the rookie draft in May, then weeks 1–14 with lineups, waivers, trades, injuries and late swaps, and stats arriving as the production jobs send them. Every week's lineups, scores and standings are checked against an independent tally.
+
+```bash
+python3 dev/rehearsal_data.py
+```
+
+```bash
+npm run rehearsal
+```
+
+The first command saves the real data (once, about a minute). The rehearsal writes `dev/rehearsal-data/report.md` and saves the league at three moments, which the local test backend opens on that moment's clock: `?fake=draft` (mid-draft), `?fake=week9` (a Sunday with games live) and `?fake=end` (after week 14).
+
 ## Data
 
 The data refreshes itself every Tuesday morning through the **Refresh data** workflow, which commits new files to `public/data` and redeploys. To run it right away, open the repo's **Actions** tab, pick **Refresh data**, and click **Run workflow**.

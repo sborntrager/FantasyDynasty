@@ -7,7 +7,10 @@ export type Entry = { id: number; action: string; details: Record<string, unknow
 const role = (r: unknown) => ROLE_NAMES[r as LeagueRole]?.toLowerCase() ?? String(r);
 const status = (s: unknown) => (s && s !== 'active' ? ` (${STATUS_NAMES[s as RosterStatus]})` : '');
 const list = (names: string[]) => (names.length <= 4 ? names.join(', ') : `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`);
-const value = (v: unknown) => (v === null ? 'none' : typeof v === 'string' ? (RULE_VALUES[v] ?? `“${v}”`) : String(v));
+// Dates (the trade deadline) read as “Nov 18”.
+const day = (v: string) => new Date(`${v}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const value = (v: unknown) => (v === null ? 'none' : typeof v !== 'string' ? String(v)
+  : RULE_VALUES[v] ?? (/^\d{4}-\d{2}-\d{2}$/.test(v) ? day(v) : `“${v}”`));
 const between = (teams: unknown) => (teams as string[]).join(' and ');
 
 /** One line of league activity, in plain words. `who` is the name of the person who did it. */

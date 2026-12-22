@@ -2,12 +2,13 @@ import { useEffect } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useAuth } from '../auth';
 import {
-  call, currentWeek, gameLine, gameOf, hasKickedOff, loadAverages, loadGames, loadLeague, loadPlayers, loadRatings, loadSeasonMatchups,
+  call, currentWeek, gameLine, gameOf, loadAverages, loadGames, loadLeague, loadPlayers, loadRatings, loadSeasonMatchups,
   loadTeams, loadWeekScores, SLOT_NAMES, STARTER_SLOTS, useLoad, type MatchupResult, type NflGame, type Player, type Team, type TeamWeek,
 } from './data';
-import { loadModelPoints, projectWeek } from './projections';
+import { expectedPoints, loadModelPoints, projectWeek } from './projections';
 import { LoadError, Loading, PlayerName, useAction } from './ui';
 
+const RESERVE: Record<string, string> = { ir: 'IR', taxi: 'Taxi' };
 const points = (n: number | null | undefined) => (n === null || n === undefined ? '—' : Number(n).toFixed(2));
 
 /** Reloads every minute while any of the week's games is being played. */
@@ -39,8 +40,7 @@ function TeamCard({ team, score, players, games, week, projection, ratings }: {
   const now = Date.now();
   const projected = starters.reduce((sum, s) => {
     const p = s.player_id ? players.get(s.player_id) : undefined;
-    if (!p) return sum;
-    return sum + (hasKickedOff(gameOf(p, games, week), now) && s.points !== null ? Number(s.points) : projection(p));
+    return p ? sum + expectedPoints(projection(p), gameOf(p, games, week), s.points, now) : sum;
   }, 0);
   const row = (key: string, slot: string, id: string | null, pts: number | null) => {
     const p = id ? players.get(id) : undefined;
@@ -71,7 +71,7 @@ function TeamCard({ team, score, players, games, week, projection, ratings }: {
       {!!score?.bench.length && (
         <details className="bench">
           <summary>Bench ({score.bench.length})</summary>
-          <table className="people lineup-table"><tbody>{score.bench.map(b => row(b.player_id, 'BN', b.player_id, b.points))}</tbody></table>
+          <table className="people lineup-table"><tbody>{score.bench.map(b => row(b.player_id, RESERVE[b.status] ?? 'BN', b.player_id, b.points))}</tbody></table>
         </details>
       )}
     </section>

@@ -84,6 +84,14 @@ describe('lineups', () => {
     await expect(setLineup('mgr@x.com', { ...LINEUP, QB: [null], WR: ['w1', 'w3', null] }, 2)).rejects.toThrow('w3 isn\'t on Team 3\'s active roster');
   });
 
+  it('sends a manager over the active limit to fix the roster first', async () => {
+    await query(`update public.leagues set roster_slots = roster_slots || '{"BN": 0}'`); // 8 active allowed; Team 3 has 9
+    await expect(setLineup('mgr@x.com', LINEUP, 2)).rejects.toThrow('Team 3 has 9 active players; the limit is 8. Drop players');
+    await setLineup('comm@x.com', LINEUP, 2);
+    await as('mgr@x.com', `select public.drop_player('r3')`);
+    await setLineup('mgr@x.com', LINEUP, 2);
+  });
+
   it('saves every lineup when the week starts', async () => {
     await setLineup('comm@x.com', LINEUP);
     expect(await t.asService('select public.run_due() as r')).toEqual([{ r: { claims: 0, trades: 0, picks: 0, lineups: 11 } }]);

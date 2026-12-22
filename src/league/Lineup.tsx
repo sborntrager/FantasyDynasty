@@ -4,14 +4,18 @@ import {
   call, currentWeek, fitsSlot, gameLine, gameOf, hasKickedOff, loadAverages, loadGames, loadWeekScores, SLOT_NAMES, STARTER_SLOTS, useLoad,
   type League, type Player, type SlotKey, type Team,
 } from './data';
-import { bestLineup, loadModelPoints, projectWeek, type Starters } from './projections';
+import { bestLineup, expectedPoints, loadModelPoints, projectWeek, type Starters } from './projections';
 import { PlayerName, useAction } from './ui';
 
 const points = (n: number | null | undefined) => (n === null || n === undefined ? '—' : Number(n).toFixed(2));
 
-/** This week's lineup for a team. Its manager (or a commissioner) can change it until each player's game kicks off. */
-export function LineupSection({ league, team, active, ratings, editable, commissioner }: {
-  league: League; team: Team; active: Player[]; ratings: Map<string, number>; editable: boolean; commissioner: boolean;
+/**
+ * This week's lineup for a team. Its manager (or a commissioner) can change it until each player's game kicks off.
+ * A starter who left the team after their game stays in the lineup and keeps their points.
+ */
+export function LineupSection({ league, team, active, everyone, ratings, editable, commissioner }: {
+  league: League; team: Team; active: Player[]; everyone: Map<string, Player>; ratings: Map<string, number>; editable: boolean;
+  commissioner: boolean;
 }) {
   const season = league.season;
   const { data, error, reload } = useLoad(async () => {
@@ -41,10 +45,11 @@ export function LineupSection({ league, team, active, ratings, editable, commiss
   const bench = active.filter(p => !starting.has(p.id)).sort((a, b) => project(b) - project(a));
   const total = Number(mine?.points ?? 0);
   const projected = Object.values(lineup).flat().reduce((sum, id) => {
-    const p = id ? byId.get(id) : undefined;
-    if (!p) return sum;
-    const scored = pointsOf.get(p.id);
-    return sum + (hasKickedOff(gameOf(p, games, week), now) && scored !== null && scored !== undefined ? Number(scored) : project(p));
+    if (!id) return sum;
+    const p = byId.get(id);
+    const scored = pointsOf.get(id);
+    if (!p) return sum + Number(scored ?? 0); // left the team after playing
+    return sum + expectedPoints(project(p), gameOf(p, games, week), scored, now);
   }, 0);
 
   const choose = (slot: SlotKey, index: number, id: string | null) => setDraft(prev => {
@@ -73,7 +78,7 @@ export function LineupSection({ league, team, active, ratings, editable, commiss
             <button type="button" className="button small" disabled={busy} onClick={() => setDraft(null)}>Cancel</button>
           </> : <button type="button" className="button small" onClick={() => setDraft(saved)}>Edit lineup</button>}
           <button type="button" className="button small" disabled={busy}
-            onClick={() => setDraft(bestLineup(lineup, active, project, games, week, !commissioner))}>Best lineup</button>
+            onClick={() => setDraft(bestLineup(lineup, active, project, games, week))}>Best lineup</button>
           <small>Players lock when their game kicks off.</small>
         </p>
       )}
@@ -87,13 +92,15 @@ export function LineupSection({ league, team, active, ratings, editable, commiss
           <tbody>
             {STARTER_SLOTS.flatMap(slot => (lineup[slot] ?? []).map((id, i) => {
               const p = id ? byId.get(id) : undefined;
+              const gone = id && !p ? everyone.get(id) : undefined;
               const game = p && gameOf(p, games, week);
               const options = active.filter(x => fitsSlot(slot, x.position) && (x.id === id || !isLocked(x)));
               return (
                 <tr key={`${slot}${i}`}>
                   <td className="slot">{SLOT_NAMES[slot] ?? slot}</td>
                   <td>
-                    {draft && !isLocked(p) ? (
+                    {gone ? <><span className="pos" data-pos={gone.position}>{gone.position}</span> {gone.name} <small>· left the team after playing</small></>
+                    : draft && !isLocked(p) ? (
                       <select aria-label={`${SLOT_NAMES[slot] ?? slot} ${i + 1}`} value={id ?? ''} onChange={e => choose(slot, i, e.target.value || null)}>
                         <option value="">Empty</option>
                         {options.map(x => <option key={x.id} value={x.id}>{x.position} {x.name}{x.nfl_team ? ` (${x.nfl_team})` : ''}</option>)}
@@ -104,7 +111,7 @@ export function LineupSection({ league, team, active, ratings, editable, commiss
                   </td>
                   <td className="game">{p ? <small>{gameLine(p, game)}</small> : null}</td>
                   <td className="num">{p ? project(p).toFixed(1) : ''}</td>
-                  <td className="num strong">{p ? points(pointsOf.get(p.id)) : ''}</td>
+                  <td className="num strong">{p || gone ? points(pointsOf.get(id!)) : ''}</td>
                 </tr>
               );
             }))}

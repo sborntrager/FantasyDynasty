@@ -58,11 +58,17 @@ function TeamView({ id }: { id: number }) {
         {STATUSES.filter(s => s === 'active' || limits[s] > 0).map(s => `${STATUS_NAMES[s]} ${count(s)} of ${limits[s]}`).join(' · ')}
         {` · Waiver priority ${team.waiver_priority}`}{league.rules.waiver_type === 'faab' && ` · $${team.faab_left} FAAB left`}
       </p>
+      {count('active') > limits.active && (
+        <p className="error" role="status">
+          {count('active')} active players; the limit is {limits.active}. {mine ? 'Drop players or move them to IR or the taxi squad before changing your lineup.'
+            : 'The manager has to drop players or move them to IR or the taxi squad before changing the lineup.'}
+        </p>
+      )}
       <p className="tools">
         {!mine && access.teamId && <Link className="button small" to={`/trades/new/${id}`}>Propose a trade</Link>}
         {canManage && <button type="button" className="button small" aria-pressed={editing} onClick={() => setEditing(!editing)}>{editing ? 'Done editing' : 'Edit roster (commissioner)'}</button>}
       </p>
-      <LineupSection league={league} team={team} active={roster.filter(r => r.spot.status === 'active').map(r => r.player)} ratings={ratings}
+      <LineupSection league={league} team={team} active={roster.filter(r => r.spot.status === 'active').map(r => r.player)} everyone={byId} ratings={ratings}
         editable={mine || canManage} commissioner={canManage} />
       <h2 className="subhead section">Roster</h2>
       {STATUSES.filter(s => s === 'active' || count(s) > 0).map(status => (

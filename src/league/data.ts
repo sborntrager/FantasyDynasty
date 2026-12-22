@@ -116,7 +116,8 @@ export type NflGame = {
   home_score: number | null; away_score: number | null; detail: string | null;
 };
 export type SlotScore = { slot: SlotKey; player_id: string | null; points: number | null };
-export type TeamWeek = { team_id: number; points: number; starters: SlotScore[]; bench: { player_id: string; points: number | null }[] };
+/** A team's week: starters by slot, then everyone else on the roster (bench, then IR, then the taxi squad). */
+export type TeamWeek = { team_id: number; points: number; starters: SlotScore[]; bench: { player_id: string; points: number | null; status: RosterStatus }[] };
 export type MatchupResult = {
   id: number; week: number; home_team: number; away_team: number; home_points: number; away_points: number; final: boolean;
 };

@@ -25,21 +25,50 @@ export function projectWeek(player: Player, game: NflGame | undefined, average: 
   return Math.round(base * (CHANCE[player.injury_status ?? ''] ?? 1) * 10) / 10;
 }
 
+/**
+ * The share of a game still to play, from ESPN's status line: “7:12 - 3rd”, “Halftime”, “End of 3rd”
+ * (the local test backend writes “Q3 7:12”). Unreadable lines count as half a game.
+ */
+export function shareLeft(game: NflGame | undefined, now = Date.now()) {
+  if (!game || !hasKickedOff(game, now)) return 1;
+  if (game.status === 'final') return 0;
+  if (game.status !== 'in_progress') return 1;
+  const detail = game.detail ?? '';
+  if (/half/i.test(detail)) return 0.5;
+  if (/OT/.test(detail)) return 0;
+  const quarter = Number(/(\d)(?:st|nd|rd|th)/.exec(detail)?.[1] ?? /Q(\d)/.exec(detail)?.[1] ?? NaN);
+  if (!quarter) return 0.5;
+  if (/end/i.test(detail)) return Math.max(0, (4 - quarter) / 4);
+  const [, minutes = '15', seconds = '0'] = /(\d+):(\d\d)/.exec(detail) ?? [];
+  return Math.max(0, Math.min(1, ((4 - quarter) * 15 + Number(minutes) + Number(seconds) / 60) / 60));
+}
+
+/** What a starter should end the week with: points so far, plus the projection for the part of the game left. */
+export function expectedPoints(projection: number, game: NflGame | undefined, scored: number | null | undefined, now = Date.now()) {
+  if (!hasKickedOff(game, now)) return projection;
+  return Number(scored ?? 0) + projection * shareLeft(game, now);
+}
+
 export type Starters = Partial<Record<SlotKey, (string | null)[]>>;
 
 /**
  * The lineup with the most projected points: players whose games have started stay where they are, and the
  * open places are filled with the best unlocked players, fixed positions first, then flex and superflex.
+ * A starter no longer on the roster left after their game (the site takes them out before it), so they stay too.
+ * This holds for commissioners as well: they can still move a played starter by hand.
  */
-export function bestLineup(current: Starters, roster: Player[], projection: (p: Player) => number, games: NflGame[], week: number,
-  keepLocked: boolean) {
-  const locked = (id: string | null) => !!id && keepLocked && hasKickedOff(gameOf(roster.find(p => p.id === id)!, games, week));
+export function bestLineup(current: Starters, roster: Player[], projection: (p: Player) => number, games: NflGame[], week: number) {
+  const locked = (id: string | null) => {
+    if (!id) return false;
+    const player = roster.find(p => p.id === id);
+    return !player || hasKickedOff(gameOf(player, games, week));
+  };
   const next: Starters = Object.fromEntries(Object.entries(current).map(([slot, ids]) => [slot, ids!.map(id => (locked(id) ? id : null))]));
   const used = new Set(Object.values(next).flat().filter(Boolean) as string[]);
-  const pool = roster.filter(p => !used.has(p.id) && !(keepLocked && hasKickedOff(gameOf(p, games, week))))
+  const pool = roster.filter(p => !used.has(p.id) && !hasKickedOff(gameOf(p, games, week)))
     .sort((a, b) => projection(b) - projection(a));
-  for (const slot of STARTER_SLOTS) {
-    next[slot] = next[slot]?.map(id => {
+  for (const slot of STARTER_SLOTS.filter(k => next[k])) {
+    next[slot] = next[slot]!.map(id => {
       if (id) return id;
       const pick = pool.find(p => fitsSlot(slot, p.position));
       if (!pick) return null;

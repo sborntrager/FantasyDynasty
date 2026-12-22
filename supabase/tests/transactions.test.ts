@@ -112,6 +112,20 @@ describe('free agents', () => {
     await expect(call('co@x.com', 'set_roster_status', { player: 'p4', new_status: 'ir' })).rejects.toThrow('isn\'t on your team');
   });
 
+  it('lets a team over its active limit move players to IR or the taxi squad', async () => {
+    // After a rookie draft (which ignores limits): five active players, three allowed.
+    await setRules({}, SMALL);
+    await query(`insert into public.roster_spots (league_id, player_id, team_id) select 1, 'p' || n, 3 from generate_series(1, 5) n`);
+    const move = (player: string, status: string) => call('mgr@x.com', 'set_roster_status', { player, new_status: status });
+    await move('p1', 'taxi');
+    await move('p3', 'ir');
+    await expect(move('p2', 'taxi')).rejects.toThrow('would have 2 players on the taxi squad; the limit is 1');
+    await expect(move('p3', 'active')).rejects.toThrow('would have 4 active players; the limit is 3');
+    await expect(as('comm@x.com', `select public.roster_update('p2', 3, 'taxi')`)).rejects.toThrow('players on the taxi squad; the limit is 1');
+    await expect(as('comm@x.com', `select public.roster_update('p4', 3, 'ir')`)).rejects.toThrow('players on IR; the limit is 1');
+    expect(await query(`select count(*)::int as n from public.roster_spots where team_id = 3 and status = 'active'`)).toEqual([{ n: 3 }]);
+  });
+
   it('needs a team', async () => {
     await t.as('comm@x.com', 'select public.set_team_manager(4, null)');
     await expect(call('it@x.com', 'add_player', { player: 'p1' })).rejects.toThrow('You don\'t manage a team');
