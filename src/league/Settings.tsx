@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { errorText, useAuth } from '../auth';
-import { activeLimit, call, loadLeague, loadTeams, useLoad, type League, type Rules, type SlotKey, type Team } from './data';
-import { REVIEW_TYPES, RULE_NUMBERS, SCORING_FIELDS, SCORING_PRESETS, SLOT_FIELDS, WAIVER_TYPES } from './rules';
+import { activeLimit, call, loadLeague, loadTeams, playoffRounds, useLoad, type League, type Rules, type SlotKey, type Team } from './data';
+import { PLAYOFF_SIZES, REVIEW_TYPES, RULE_NUMBERS, SCORING_FIELDS, SCORING_PRESETS, SLOT_FIELDS, WAIVER_TYPES } from './rules';
 import { LoadError, Loading, useAction } from './ui';
 
 export function Settings() {
@@ -124,8 +124,18 @@ function SettingsForm({ league, onSaved }: { league: League; onSaved: () => void
             </label>
           </div>
 
-          <h2 className="subhead section">Season</h2>
+          <h2 className="subhead section">Season and playoffs</h2>
           <div className="number-grid">{numberField('regular_weeks')}</div>
+          <div className="year" role="group" aria-label="Playoff teams">
+            {PLAYOFF_SIZES.map(n => (
+              <button type="button" key={n} aria-pressed={rules.playoff_teams === n} onClick={() => setRules({ ...rules, playoff_teams: n })}>{n} teams</button>
+            ))}
+          </div>
+          <label className="check">
+            <input type="checkbox" checked={rules.consolation} onChange={e => setRules({ ...rules, consolation: e.target.checked })} />
+            Consolation bracket for teams that miss the playoffs
+          </label>
+          <p className="sectionnote">{playoffNote(Number(ruleNumbers.regular_weeks), rules.playoff_teams)}</p>
 
           <h2 className="subhead section">Rookie draft</h2>
           <div className="number-grid">{numberField('draft_rounds')}</div>
@@ -136,6 +146,16 @@ function SettingsForm({ league, onSaved }: { league: League; onSaved: () => void
       </form>
     </>
   );
+}
+
+/** “Playoffs in weeks 15–17. The top 2 seeds get a first-round bye; the semifinal losers play for third place.” */
+function playoffNote(regular: number, teams: Rules['playoff_teams']) {
+  const rounds = playoffRounds(teams);
+  const weeks = rounds === 1 ? `week ${regular + 1}` : `weeks ${regular + 1}–${regular + rounds}`;
+  return `Playoffs in ${weeks}, one round a week, seeded by record, then points for.`
+    + (teams === 6 ? ' The top 2 seeds get a first-round bye.' : '')
+    + (teams >= 4 ? ' The semifinal losers play for third place.' : '')
+    + ' Settings lock once the playoffs start.';
 }
 
 /** The waiver order (first claims first) and each team's FAAB. Commissioners can change both. */

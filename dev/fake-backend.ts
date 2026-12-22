@@ -11,10 +11,12 @@
 // A few players start on waivers, with a claim, a trade offer to the commissioner and a trade under review.
 // The 2026 season is made up: weeks 1–14 played, week 15 under way (some games final, some live, some later),
 // with a schedule, week 1 lineups that carry over, and stat lines scaled to each player's projection.
+// Week 15 is the first round of the 6-team playoffs.
 // To skip ahead to the next waiver run, the end of trade reviews and the end of the pick on the clock, run
 // `await fakeBackend.runDue()` in the console.
 //
-// ?fake=draft, ?fake=week9 and ?fake=end open the season rehearsal's saved league instead (real 2026 stats):
+// ?fake=draft, ?fake=week9, ?fake=playoffs, ?fake=end and ?fake=next open the season rehearsal's saved league
+// instead (real 2026 stats):
 // the same accounts, with manager1@example.com through manager10@example.com running teams 3 to 12.
 import { PGlite, type Transaction } from '@electric-sql/pglite';
 import type { PlayerSnapshot } from '../src/data';
@@ -26,7 +28,7 @@ const CODE = '123456';
 const realFetch = window.fetch.bind(window);
 const userId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
-// ?fake=draft, ?fake=week9 or ?fake=end opens a database saved by the season rehearsal (npm run rehearsal)
+// ?fake=draft, ?fake=week9, ?fake=playoffs, ?fake=end or ?fake=next opens a database saved by the season rehearsal (npm run rehearsal)
 // instead, with the clock set to the moment it was saved.
 const snapshot = new URLSearchParams(location.search).get('fake');
 const saved = snapshot ? await openSnapshot(snapshot) : undefined;
@@ -156,6 +158,8 @@ async function seedSeason(snapshot: PlayerSnapshot, rostered: string[]) {
       FLEX: [take(p => p !== 'QB')] };
     await asUser(2, 'select public.set_lineup($1, 2026, 1, $2)', [team, JSON.stringify(starters)]);
   }
+  // The scheduled job seeds the playoffs: week 15 is the first round.
+  await db.query('select private.update_playoffs(1)');
 }
 
 /** Runs SQL as fake account n, as the Data API would. */

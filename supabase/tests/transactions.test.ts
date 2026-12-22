@@ -140,7 +140,7 @@ describe('waivers', () => {
     await expect(call('co@x.com', 'claim_player', { player: 'p1' })).rejects.toThrow('already have a claim');
     await expect(call('co@x.com', 'claim_player', { player: 'p2', bid_amount: 5 })).rejects.toThrow('isn\'t on waivers');
 
-    expect(await clearWaivers()).toEqual([{ r: { claims: 1, trades: 0, picks: 0, lineups: 0 } }]);
+    expect(await clearWaivers()).toEqual([{ r: { claims: 1, trades: 0, picks: 0, lineups: 0, playoffs: 0 } }]);
     expect(await roster(1)).toEqual(['p1']);
     expect(await claims('co@x.com')).toEqual([{ player_id: 'p1', status: 'lost', result: 'Went to Team 1.' }]);
     expect(await priorities()).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1]);
@@ -282,7 +282,7 @@ describe('trades', () => {
     await t.asService('select public.run_due()');
     expect((await status(c)).status).toBe('review');
     await query(`update public.trades set review_ends = now() - interval '1 second'`);
-    expect(await t.asService('select public.run_due() as r')).toEqual([{ r: { claims: 0, trades: 1, picks: 0, lineups: 0 } }]);
+    expect(await t.asService('select public.run_due() as r')).toEqual([{ r: { claims: 0, trades: 1, picks: 0, lineups: 0, playoffs: 0 } }]);
     expect([await roster(1), await roster(2)]).toEqual([['p3', 'p4'], ['p1', 'p2']]);
   });
 
@@ -354,6 +354,6 @@ describe('commissioner tools and the schedule', () => {
   it('runs waivers and reviews only as the service role, and records each run', async () => {
     await expect(call('it@x.com', 'run_due')).rejects.toThrow('permission denied');
     await t.asService('select public.run_due()');
-    expect(await as('it@x.com', 'select job, detail from job_runs')).toEqual([{ job: 'waivers and trades', detail: { claims: 0, trades: 0, picks: 0, lineups: 0 } }]);
+    expect(await as('it@x.com', 'select job, detail from job_runs')).toEqual([{ job: 'waivers and trades', detail: { claims: 0, trades: 0, picks: 0, lineups: 0, playoffs: 0 } }]);
   });
 });

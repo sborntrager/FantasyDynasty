@@ -1,14 +1,17 @@
 /**
  * Season rehearsal (npm run rehearsal): a made-up 12-team league plays the real 2026 NFL season, from the
- * rookie draft in May through week 14, on the real migrations with a simulated clock. Managers act the way
+ * rookie draft in May through an 11-week regular season and 6-team playoffs (weeks 12–14, with a consolation
+ * bracket), then rolls over into 2027, on the real migrations with a simulated clock. Managers act the way
  * people do: most set their best lineup, one forgets every other week and one only ever sets week 1; they
  * claim players with FAAB, trade players and picks, move injured players to IR and make late swaps. Stats
  * arrive the way the production jobs send them: ESPN box scores as games end, nflverse lines the next
- * morning. Every week's lineups, scores and standings are checked against an independent tally.
+ * morning. Every week's lineups, scores and standings, the bracket, champion and final places, and the
+ * rollover are checked against an independent tally.
  *
  * First save the real data: python3 dev/rehearsal_data.py. The run writes dev/rehearsal-data/report.md and
  * database snapshots the local test backend opens: ?fake=draft (mid-draft), ?fake=week9 (a Sunday with games
- * live) and ?fake=end (after week 14).
+ * live), ?fake=playoffs (the semifinals' Sunday), ?fake=end (after the final) and ?fake=next (January 2027,
+ * after the rollover).
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
@@ -23,11 +26,13 @@ const { gameOf } = await import('../src/league/data');
 type Player = import('../src/league/data').Player;
 type NflGame = import('../src/league/data').NflGame;
 type TeamWeek = import('../src/league/data').TeamWeek;
+type Playoffs = import('../src/league/data').Playoffs;
 type Starters = import('../src/league/projections').Starters;
 
 const DIR = new URL('./rehearsal-data/', import.meta.url);
 const SEASON = 2026;
-const WEEKS = 14;
+const WEEKS = 11;            // the regular season: a full round robin
+const LAST = WEEKS + 3;      // 6-team playoffs, one round a week
 const GAME_HOURS = 3.5;
 const HOUR = 3_600_000;
 
@@ -162,9 +167,11 @@ it('plays the 2026 season', { timeout: 3_600_000 }, async () => {
     }
   }
   const service = (sql: string, params: unknown[] = []) => t.asService(sql, params);
+  let firstSeeds = '';
   async function runDue() {
     await service('select public.run_due()');
     await track();
+    if (!firstSeeds) firstSeeds = (await q<{ s: string }>(`select string_agg(team_id::text, ',' order by bracket desc, seed) as s from public.playoff_seeds`))[0].s ?? '';
   }
 
   // League settings: superflex, TE premium, FAAB waivers, weekly add limit, trade deadline, taxi squad.
@@ -173,7 +180,8 @@ it('plays the 2026 season', { timeout: 3_600_000 }, async () => {
   const scoring = { ...league.scoring, te_rec_bonus: 0.5 };
   const slots = { QB: 1, RB: 2, WR: 3, TE: 1, FLEX: 2, SUPERFLEX: 1, BN: 14, IR: 3, TAXI: 3 };
   const ACTIVE_LIMIT = 24;
-  let rules: Record<string, unknown> = { ...league.rules, waiver_type: 'faab', faab_budget: 100, weekly_adds: 3, trade_deadline: '2026-11-18', regular_weeks: WEEKS };
+  let rules: Record<string, unknown> = { ...league.rules, waiver_type: 'faab', faab_budget: 100, weekly_adds: 3, trade_deadline: '2026-11-18', regular_weeks: WEEKS,
+    playoff_teams: 6, consolation: true };
   const saveSettings = () => act(COMMISH, 'update_league', 'select public.update_league($1, $2, $3, $4)',
     ['Rehearsal League', JSON.stringify(scoring), JSON.stringify(slots), JSON.stringify(rules)]);
   if (!await saveSettings()) throw new Error(`Settings refused: ${[...count('update_league').refused.keys()]}`);
@@ -383,7 +391,7 @@ it('plays the 2026 season', { timeout: 3_600_000 }, async () => {
 
   async function setLineup(team: number, who = manager(team), label = 'set_lineup (best lineup)') {
     const week = weekNow();
-    if (week > WEEKS) return;
+    if (week > LAST) return;
     const games = await appGames(who);
     const [{ s }] = await t.as<{ s: TeamWeek[] }>(who, 'select public.week_scores($1, $2) as s', [SEASON, week]);
     const mine = s.find(x => x.team_id === team);
@@ -636,16 +644,23 @@ it('plays the 2026 season', { timeout: 3_600_000 }, async () => {
         const ids = Object.values(expectedLineup(team, week).starters).flat().filter(Boolean) as string[];
         return ids.reduce((sum, id) => sum + pointsOf(statsFor(week, id, 'espn'), players.get(id)!.position), 0);
       }))).reduce((a, b) => a + b, 0);
-      const games = matchups.filter(m => m.week === week).map(m => {
+      type Played = { week: number; home_team: number; away_team: number; bracket?: string; round?: number };
+      const played: Played[] = week <= WEEKS ? matchups.filter(m => m.week === week) : await q<Played>(
+        `select week, home_team::int, away_team::int, bracket, round from public.matchups where season = $1 and week = $2 and bracket is not null
+         order by bracket desc, slot`, [SEASON, week]);
+      const games = played.map(m => {
         const h = results.get(`${m.home_team}:${week}`)!;
         const a = results.get(`${m.away_team}:${week}`)!;
-        return `${NAMES[m.home_team - 1]} ${h.toFixed(2)}–${a.toFixed(2)} ${NAMES[m.away_team - 1]}`;
+        const label = m.bracket ? `${roundLabel(m.bracket, m.round!)}: ` : '';
+        return `${label}${NAMES[m.home_team - 1]} ${h.toFixed(2)}–${a.toFixed(2)} ${NAMES[m.away_team - 1]}`;
       });
-      weekly.push(`**Week ${week}:** ${(total / 12).toFixed(1)} points a team; the morning's final stats changed starters' points by ${(total - live).toFixed(2)} in all. ${games.join('; ')}.`);
-      await checkStandings(week);
+      weekly.push(`**Week ${week}${week > WEEKS ? ' (playoffs)' : ''}:** ${(total / 12).toFixed(1)} points a team; the morning's final stats changed starters' points by ${(total - live).toFixed(2)} in all. ${games.join('; ')}.`);
+      await checkStandings(Math.min(week, WEEKS)); // playoff games never count
+      if (week > WEEKS) await checkPlayoffWeek(week);
     }
   }
-  async function checkStandings(through: number) {
+  /** Records from the final stats, and the order they rank in: win percentage, then points for. */
+  function expectedRecords(through: number) {
     const expected = new Map(Array.from({ length: 12 }, (_, i) => [i + 1, { wins: 0, losses: 0, ties: 0, pf: 0, pa: 0 }]));
     for (const m of matchups.filter(x => x.week <= through)) {
       const h = results.get(`${m.home_team}:${m.week}`)!;
@@ -655,6 +670,11 @@ it('plays the 2026 season', { timeout: 3_600_000 }, async () => {
       home.pf += h; home.pa += a; away.pf += a; away.pa += h;
       if (h > a) { home.wins++; away.losses++; } else if (a > h) { away.wins++; home.losses++; } else { home.ties++; away.ties++; }
     }
+    const order = [...expected].sort(([, a], [, b]) => (b.wins + b.ties / 2) - (a.wins + a.ties / 2) || b.pf - a.pf).map(([id]) => id);
+    return { expected, order };
+  }
+  async function checkStandings(through: number) {
+    const { expected, order } = expectedRecords(through);
     const rows = await t.as<{ team_id: number; wins: number; losses: number; ties: number; points_for: string; points_against: string }>(manager(7),
       'select team_id::int, wins, losses, ties, points_for::text, points_against::text from public.standings($1)', [SEASON]);
     for (const r of rows) {
@@ -663,9 +683,76 @@ it('plays the 2026 season', { timeout: 3_600_000 }, async () => {
         problem(`Standings after week ${through}: ${NAMES[r.team_id - 1]} is ${r.wins}-${r.losses}-${r.ties} ${r.points_for}/${r.points_against}, expected ${e.wins}-${e.losses}-${e.ties} ${e.pf.toFixed(2)}/${e.pa.toFixed(2)}.`);
       }
     }
-    const order = [...expected].sort(([, a], [, b]) => (b.wins + b.ties / 2) - (a.wins + a.ties / 2) || b.pf - a.pf).map(([id]) => id);
     if (JSON.stringify(rows.map(r => r.team_id)) !== JSON.stringify(order)) problem(`Standings order after week ${through} is ${rows.map(r => r.team_id)}, expected ${order}.`);
     return rows;
+  }
+
+  // The playoffs, played out here from the final stats: seeds 1–6 by the standings (1 and 2 get a bye),
+  // 7–12 in the consolation bracket, the semifinal losers in a third-place game. Ties go to the better seed.
+  const PLACES = [1, 8, 4, 5, 2, 7, 3, 6];
+  const roundLabel = (bracket: string, round: number) =>
+    bracket === 'third' ? 'Third place' : bracket === 'consolation' ? `Consolation ${['round 1', 'round 2', 'final'][round - 1]}`
+      : ['Quarterfinals', 'Semifinals', 'Final'][round - 1];
+  type Expected = { bracket: string; round: number; slot: number; home: number; away: number };
+  function playBracket() {
+    const { order } = expectedRecords(WEEKS);
+    const seeds = { winners: order.slice(0, 6), consolation: order.slice(6) };
+    const games: Expected[] = [];
+    const score = (team: number, round: number) => results.get(`${team}:${WEEKS + round}`);
+    const decide = (a: number, c: number, round: number, list: number[]) => {
+      const [x, y] = [score(a, round), score(c, round)];
+      if (x === undefined || y === undefined) return null;
+      return x > y ? a : y > x ? c : list.indexOf(a) < list.indexOf(c) ? a : c;
+    };
+    const play = (bracket: string, list: number[]) => {
+      let alive: (number | null)[] = PLACES.map(place => list[place - 1] ?? 0); // 0: nobody (a bye); null: not decided yet
+      const reached = new Map<number, number>();
+      const semiLosers: (number | null)[] = [];
+      let runnerUp: number | null = null;
+      for (let round = 1; round <= 3; round++) {
+        const next: (number | null)[] = [];
+        for (let j = 0; j < alive.length / 2; j++) {
+          const [a, c] = [alive[2 * j], alive[2 * j + 1]];
+          for (const x of [a, c]) if (x) reached.set(x, round);
+          if (a === 0 || c === 0) { next.push(a === 0 ? c : a); continue; }
+          if (a === null || c === null) { next.push(null); continue; }
+          games.push({ bracket, round, slot: j + 1, home: a, away: c });
+          const won = decide(a, c, round, list);
+          next.push(won);
+          if (round === 2) semiLosers.push(won && (won === a ? c : a));
+          if (round === 3 && won) runnerUp = won === a ? c : a;
+        }
+        alive = next;
+      }
+      return { champion: alive[0], runnerUp, reached, semiLosers };
+    };
+    const top = play('winners', seeds.winners);
+    const consolation = play('consolation', seeds.consolation);
+    let third: { won: number; lost: number } | null = null;
+    const [l1, l2] = top.semiLosers;
+    if (l1 && l2) {
+      games.push({ bracket: 'third', round: 3, slot: 1, home: l1, away: l2 });
+      const won = decide(l1, l2, 3, seeds.winners);
+      if (won) third = { won, lost: won === l1 ? l2 : l1 };
+    }
+    const rest = (list: number[], first: number[], reached: Map<number, number>) => list.filter(id => !first.includes(id))
+      .sort((a, b) => (reached.get(b) ?? 0) - (reached.get(a) ?? 0) || list.indexOf(a) - list.indexOf(b));
+    let places: number[] = [];
+    if (top.champion && top.runnerUp && third && consolation.champion && consolation.runnerUp) {
+      const firstFour = [top.champion, top.runnerUp, third.won, third.lost];
+      const consolationTwo = [consolation.champion, consolation.runnerUp];
+      places = [...firstFour, ...rest(seeds.winners, firstFour, top.reached), ...consolationTwo, ...rest(seeds.consolation, consolationTwo, consolation.reached)];
+    }
+    // Next year's rookie draft: teams that missed the playoffs worst first, then the playoff teams, champion last.
+    const draftOrder = places.length ? [...seeds.consolation].reverse().concat(places.slice(0, 6).reverse()) : [];
+    return { seeds, games, champion: top.champion, places, draftOrder };
+  }
+  async function checkPlayoffWeek(week: number) {
+    const round = week - WEEKS;
+    const db = await q<Expected>(`select bracket, round, slot, home_team::int as home, away_team::int as away from public.matchups
+      where season = $1 and week = $2 and bracket is not null order by bracket, slot`, [SEASON, week]);
+    const expected = playBracket().games.filter(g => g.round === round).sort((a, b) => a.bracket.localeCompare(b.bracket) || a.slot - b.slot);
+    if (JSON.stringify(db) !== JSON.stringify(expected)) problem(`Week ${week}'s playoff games are ${JSON.stringify(db)}, expected ${JSON.stringify(expected)}.`);
   }
 
   // Invariants every morning.
@@ -699,7 +786,7 @@ it('plays the 2026 season', { timeout: 3_600_000 }, async () => {
   const finishedWeeks = new Set<number>();
   async function morningSync() {
     await syncGames();
-    const ready = Array.from({ length: WEEKS }, (_, i) => i + 1).filter(w => {
+    const ready = Array.from({ length: LAST }, (_, i) => i + 1).filter(w => {
       const last = Math.max(...games.filter(g => g.week === w).map(kickoff));
       return clock >= last + (GAME_HOURS + 12) * HOUR;
     });
@@ -718,13 +805,13 @@ it('plays the 2026 season', { timeout: 3_600_000 }, async () => {
       const lines = ended.flatMap(g => data.espn[g.id] ?? []);
       if (lines.length) await service(`select public.sync_stats($1, 'espn')`, [JSON.stringify(lines)]);
       const week = ended[0]?.week;
-      if (week && week <= WEEKS && games.filter(g => g.week === week).every(g => stateAt(g, clock).status === 'final')) await checkWeek(week, 'espn');
+      if (week && week <= LAST && games.filter(g => g.week === week).every(g => stateAt(g, clock).status === 'final')) await checkWeek(week, 'espn');
     }
   }
 
   // The season, a day at a time -----------------------------------------------------------------
-  const kicks = [...new Set(games.filter(g => g.week <= WEEKS).map(kickoff))].sort((a, b) => a - b);
-  let saved9 = false;
+  const kicks = [...new Set(games.filter(g => g.week <= LAST).map(kickoff))].sort((a, b) => a - b);
+  const snapshots = new Map([[9, 'week9'], [WEEKS + 2, 'playoffs']]);
   for (let day = '2026-08-26'; day <= '2026-12-16'; day = addDays(day, 1)) {
     const events: [number, () => Promise<unknown>][] = [
       [et(day, '03:05'), runDue],
@@ -751,18 +838,22 @@ it('plays the 2026 season', { timeout: 3_600_000 }, async () => {
     if (weekday === 0) {
       events.push([et(day, '11:00'), async () => {
         const w = week();
-        if (w > WEEKS) return;
+        if (w === WEEKS + 2) {
+          await refuse('admin@example.com', 'start_next_season (before the final)', 'select public.start_next_season()', [], /championship hasn.t been decided/);
+        }
+        if (w > LAST) return;
         for (let team = 1; team <= 9; team++) if (team !== 4 || w !== 4) await setLineup(team, manager(team), 'set_lineup (Sunday check)');
         if (w === 4) await dropStarter(4, w, false);
       }]);
       events.push([et(day, '13:05'), async () => { const w = week(); if (w <= WEEKS) await lockTests(w); }]);
       events.push([et(day, '15:00'), async () => {
-        if (week() === 9 && !saved9) {
-          saved9 = true;
+        const name = snapshots.get(week());
+        if (name) {
+          snapshots.delete(week());
           const live = games.filter(g => stateAt(g, clock).status === 'in_progress');
           const half = live.flatMap(g => (data.espn[g.id] ?? []).map(l => ({ ...l, stats: Object.fromEntries(Object.entries(l.stats).map(([k, v]) => [k, Math.floor(v / 2)])) })));
           if (half.length) await service(`select public.sync_stats($1, 'espn')`, [JSON.stringify(half)]);
-          await save('week9');
+          await save(name);
         }
       }]);
       events.push([et(day, '17:00'), async () => { const w = week(); if (w === 5) await dropStarter(6, w, true); }]);
@@ -783,22 +874,94 @@ it('plays the 2026 season', { timeout: 3_600_000 }, async () => {
       try { await run(); } catch (error) { problem(`Rehearsal step failed: ${(error as Error).stack}`); }
     }
   }
-  for (let w = 1; w <= WEEKS; w++) if (!finishedWeeks.has(w)) problem(`Week ${w} never got its final stats.`);
+  for (let w = 1; w <= LAST; w++) if (!finishedWeeks.has(w)) problem(`Week ${w} never got its final stats.`);
 
   const standings = await checkStandings(WEEKS);
+  const bracket = playBracket();
+  const [{ p: playoffs }] = await t.as<{ p: Playoffs }>(manager(3), 'select public.playoffs($1) as p', [SEASON]);
+  const names = (ids: number[] | undefined) => (ids ?? []).map(id => NAMES[id - 1]).join(', ');
+  if (JSON.stringify(playoffs.seeds) !== JSON.stringify(bracket.seeds)) problem(`The seeds are ${JSON.stringify(playoffs.seeds)}, expected ${JSON.stringify(bracket.seeds)}.`);
+  if (firstSeeds !== [...bracket.seeds.winners, ...bracket.seeds.consolation].join(',')) {
+    notes.push(`The seeds changed after they were first set (live ESPN stats), once the final stats came in: first ${firstSeeds}.`);
+  }
+  if (!bracket.champion || playoffs.champion !== bracket.champion) problem(`The champion is ${playoffs.champion}, expected ${bracket.champion}.`);
+  if (JSON.stringify(playoffs.places) !== JSON.stringify(bracket.places)) problem(`Final places are ${names(playoffs.places)}, expected ${names(bracket.places)}.`);
   await save('end');
-  report(standings.map((r, i) => `${i + 1}. ${NAMES[r.team_id - 1]} ${r.wins}-${r.losses}${r.ties ? `-${r.ties}` : ''}, ${r.points_for} PF`));
+
+  // The new season (January) --------------------------------------------------------------------
+  clock = et('2027-01-20', '12:00');
+  await refuse(COMMISH, 'start_next_season (commissioner)', 'select public.start_next_season()', [], /Only a site admin/);
+  const lastLineups = new Map((await q<{ team_id: number; starters: Starters }>('select team_id::int, starters from public.lineups where season = $1 and week = $2',
+    [SEASON, LAST])).map(r => [r.team_id, r.starters]));
+  const standingsText = async () => JSON.stringify(await t.as(manager(7), 'select team_id, wins, losses, ties, points_for, points_against from public.standings($1)', [SEASON]));
+  const before = await standingsText();
+  const onIr = spots.filter(x => x.status === 'ir').length;
+  if (!await act('admin@example.com', 'start_next_season', 'select public.start_next_season()')) problem(`Starting 2027 was refused: ${[...count('start_next_season').refused.keys()]}`);
+  {
+    const [l] = await q<{ season: number; rules: Record<string, unknown> }>('select season, rules from public.leagues');
+    if (l.season !== 2027) problem(`The league is in ${l.season} after the rollover.`);
+    if (l.rules.trade_deadline !== '2027-11-18') problem(`The trade deadline is ${l.rules.trade_deadline} after the rollover.`);
+    if (spots.some(x => x.status === 'ir')) problem('Players are still on IR after the rollover.');
+    const teams = await q<{ id: number; faab_left: number }>('select id::int, faab_left from public.teams order by waiver_priority');
+    if (teams.some(x => x.faab_left !== 100)) problem(`FAAB after the rollover: ${teams.map(x => x.faab_left)}.`);
+    if (JSON.stringify(teams.map(x => x.id)) !== JSON.stringify(bracket.draftOrder)) problem(`The waiver order is ${teams.map(x => x.id)}, expected ${bracket.draftOrder}.`);
+    const [draft] = await q<{ status: string; team_order: number[] }>('select status, team_order::int[] as team_order from public.drafts where season = 2027');
+    if (draft?.status !== 'setup' || JSON.stringify(draft.team_order) !== JSON.stringify(bracket.draftOrder)) {
+      problem(`The 2027 draft is ${draft?.status} with order ${draft?.team_order}, expected ${bracket.draftOrder}.`);
+    }
+    const firstRound = await q<{ t: number }>('select original_team::int as t from public.draft_picks where season = 2027 and round = 1 order by overall');
+    if (JSON.stringify(firstRound.map(x => x.t)) !== JSON.stringify(bracket.draftOrder)) problem(`2027 first-round picks are numbered ${firstRound.map(x => x.t)}.`);
+    const [{ n }] = await q<{ n: number }>('select count(*)::int as n from public.draft_picks where season = 2030');
+    if (n !== 48) problem(`There are ${n} picks for 2030, expected 48.`);
+    const results2026 = await t.as<{ team_id: number; wins: number; losses: number; ties: number; points_for: string; place: number; seed: number | null; team_name: string }>(
+      manager(4), 'select team_id::int, wins, losses, ties, points_for::text, place, seed, team_name from public.season_results where season = $1 order by place', [SEASON]);
+    if (JSON.stringify(results2026.map(r => r.team_id)) !== JSON.stringify(bracket.places)) problem(`Saved 2026 places are ${results2026.map(r => r.team_id)}.`);
+    const { expected } = expectedRecords(WEEKS);
+    for (const r of results2026) {
+      const e = expected.get(r.team_id)!;
+      if (r.wins !== e.wins || r.losses !== e.losses || Math.abs(Number(r.points_for) - e.pf) > 0.01 || r.team_name !== NAMES[r.team_id - 1]) {
+        problem(`Saved 2026 result for ${NAMES[r.team_id - 1]}: ${JSON.stringify(r)}.`);
+      }
+    }
+    // Week 1 lineups start from the last week of 2026, minus anyone no longer on the active roster.
+    const [{ s: week1 }] = await t.as<{ s: TeamWeek[] }>(manager(3), 'select public.week_scores(2027, 1) as s');
+    for (let team = 1; team <= 12; team++) {
+      const got: Starters = {};
+      for (const x of week1.find(y => y.team_id === team)?.starters ?? []) (got[x.slot] ??= []).push(x.player_id);
+      const last = lastLineups.get(team) ?? {};
+      const want = Object.fromEntries(SLOTS.filter(k => slots[k]).map(k => [k, (last[k] ?? []).map(id => (id && rosterOf(team).includes(id) ? id : null))]));
+      if (JSON.stringify(SLOTS.map(k => got[k] ?? [])) !== JSON.stringify(SLOTS.map(k => want[k] ?? []))) problem(`${NAMES[team - 1]}'s 2027 week 1 lineup is ${JSON.stringify(got)}, expected ${JSON.stringify(want)}.`);
+    }
+    // A new TE premium leaves 2026 as it was played.
+    await act(COMMISH, 'update_league (new TE premium)', 'select public.update_league($1, $2, $3, $4)',
+      ['Rehearsal League', JSON.stringify({ ...scoring, te_rec_bonus: 1 }), JSON.stringify(slots), JSON.stringify(l.rules)]);
+    if (await standingsText() !== before) problem('Changing the scoring changed the 2026 standings.');
+    const [{ p: after }] = await t.as<{ p: Playoffs }>(manager(3), 'select public.playoffs($1) as p', [SEASON]);
+    if (JSON.stringify(after.places) !== JSON.stringify(playoffs.places)) problem('Changing the scoring changed the 2026 final places.');
+    notes.push(`Rollover: ${onIr} players came off IR; the 2027 draft order is ${names(bracket.draftOrder)}.`);
+  }
+  await save('next');
+
+  const roundGames = (week: number) => bracket.games.filter(g => g.round === week - WEEKS)
+    .map(g => `${roundLabel(g.bracket, g.round)}: ${NAMES[g.home - 1]} ${results.get(`${g.home}:${week}`)?.toFixed(2)}–${results.get(`${g.away}:${week}`)?.toFixed(2)} ${NAMES[g.away - 1]}`);
+  report(standings.map((r, i) => `${i + 1}. ${NAMES[r.team_id - 1]} ${r.wins}-${r.losses}${r.ties ? `-${r.ties}` : ''}, ${r.points_for} PF`), [
+    `Seeds: ${names(bracket.seeds.winners)}. Consolation: ${names(bracket.seeds.consolation)}.`, '',
+    ...[WEEKS + 1, WEEKS + 2, LAST].flatMap(w => [`**Week ${w}:** ${roundGames(w).join('; ')}.`, '']),
+    `**Champion:** ${bracket.champion ? NAMES[bracket.champion - 1] : 'none'}. Final places: ${names(bracket.places)}.`, '',
+    `**2027 draft order:** ${names(bracket.draftOrder)}.`,
+  ]);
 
   async function save(name: string) {
     const dump = await t.db.dumpDataDir('gzip');
     writeFileSync(new URL(`${name}.tar.gz`, DIR), new Uint8Array(await dump.arrayBuffer()));
     writeFileSync(new URL(`${name}.json`, DIR), JSON.stringify({ at: new Date(clock).toISOString() }));
   }
-  function report(table: string[]) {
+  function report(table: string[], playoffLines: string[]) {
     const lines = ['# Season rehearsal', '', `Ran ${new Date(clock).toISOString().slice(0, 10)} (simulated). ${problems.length} problems.`, '',
       '## Problems', '', ...(problems.length ? problems.map(p => `- ${p}`) : ['None.']), '',
       '## Notes', '', ...notes.map(n => `- ${n}`), '',
-      '## Final standings', '', ...table, '',
+      '## Regular season', '', ...table, '',
+      '## Playoffs', '', ...playoffLines, '',
       '## Actions', '', '| Action | Done | Refused |', '| --- | --- | --- |',
       ...[...actions].sort(([a], [b]) => a.localeCompare(b)).map(([label, e]) =>
         `| ${label} | ${e.ok} | ${[...e.refused].map(([m, n]) => `${n}× ${m}`).join('<br>') || '—'} |`),

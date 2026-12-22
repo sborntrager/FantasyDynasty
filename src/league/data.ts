@@ -9,7 +9,7 @@ export type SlotKey = 'QB' | 'RB' | 'WR' | 'TE' | 'FLEX' | 'SUPERFLEX' | 'BN' | 
 export type Rules = {
   waiver_type: 'rolling' | 'faab'; faab_budget: number; waiver_days: number; weekly_adds: number; season_adds: number;
   trade_review: 'none' | 'commissioner' | 'vote'; review_days: number; veto_votes: number; trade_deadline: string | null; draft_rounds: number;
-  regular_weeks: number;
+  regular_weeks: number; playoff_teams: 2 | 4 | 6 | 8; consolation: boolean;
 };
 export type League = { id: number; name: string; season: number; scoring: Record<string, number>; roster_slots: Record<SlotKey, number>; rules: Rules };
 export type Team = { id: number; name: string; waiver_priority: number; faab_left: number; autopick: boolean };
@@ -118,16 +118,51 @@ export type NflGame = {
 export type SlotScore = { slot: SlotKey; player_id: string | null; points: number | null };
 /** A team's week: starters by slot, then everyone else on the roster (bench, then IR, then the taxi squad). */
 export type TeamWeek = { team_id: number; points: number; starters: SlotScore[]; bench: { player_id: string; points: number | null; status: RosterStatus }[] };
+export type Bracket = 'winners' | 'third' | 'consolation';
 export type MatchupResult = {
   id: number; week: number; home_team: number; away_team: number; home_points: number; away_points: number; final: boolean;
+  bracket: Bracket | null; round: number | null; slot: number | null;
 };
-export type Standing = { team_id: number; wins: number; losses: number; ties: number; points_for: number; points_against: number };
+export type Standing = {
+  team_id: number; wins: number; losses: number; ties: number; points_for: number; points_against: number; clinched: boolean; eliminated: boolean;
+};
+/** One place in a playoff round. A bye has only a home team; a team not known yet is null. Points once the game exists. */
+export type BracketGame = {
+  bracket: Bracket; round: number; slot: number; week: number; bye: boolean; home: number | null; away: number | null;
+  home_seed: number | null; away_seed: number | null; matchup: number | null; home_points: number | null; away_points: number | null;
+  final: boolean; winner: number | null;
+};
+export type Playoffs = {
+  teams: number; rounds: number; first_week: number; seeds: { winners?: number[]; consolation?: number[] };
+  games: BracketGame[]; champion: number | null; places?: number[];
+};
+export type SeasonResult = {
+  season: number; team_id: number; team_name: string; manager: string | null; wins: number; losses: number; ties: number;
+  points_for: number; points_against: number; rank: number; seed: number | null; place: number;
+};
 
 export const loadGames = (season: number) => rows<NflGame[]>(supabase.from('nfl_games')
   .select('id, season, week, home, away, kickoff, status, home_score, away_score, detail').eq('season', season).order('kickoff'));
 export const loadWeekScores = (season: number, week: number) => callFor<TeamWeek[]>('week_scores', { target_season: season, target_week: week });
 export const loadSeasonMatchups = (season: number) => callFor<MatchupResult[]>('season_matchups', { target_season: season });
 export const loadStandings = (season: number) => callFor<Standing[]>('standings', { target_season: season });
+export const loadPlayoffs = (season: number) => callFor<Playoffs>('playoffs', { target_season: season });
+export const loadSeasonResults = () => rows<SeasonResult[]>(supabase.from('season_results')
+  .select('season, team_id, team_name, manager, wins, losses, ties, points_for, points_against, rank, seed, place')
+  .order('season', { ascending: false }).order('place'));
+
+/** Playoff rounds after the regular season, one per NFL week (as the database decides). */
+export const playoffRounds = (teams: number) => (teams <= 2 ? 1 : teams <= 4 ? 2 : 3);
+/** The season's last fantasy week: the regular season plus the playoffs. */
+export const lastWeek = (rules: Rules) => rules.regular_weeks + playoffRounds(rules.playoff_teams);
+
+/** “Final”, “Semifinals”, “Third place”, “Consolation round 1”… */
+export function roundName(bracket: Bracket, round: number, rounds: number) {
+  if (bracket === 'third') return 'Third place';
+  const left = rounds - round;
+  if (bracket === 'consolation') return left === 0 ? 'Consolation final' : `Consolation round ${round}`;
+  return left === 0 ? 'Final' : left === 1 ? 'Semifinals' : 'Quarterfinals';
+}
 export const loadAverages = async (season: number) =>
   new Map((await callFor<{ player_id: string; games: number; average: number }[]>('season_averages', { target_season: season }))
     .map(a => [a.player_id, a]));

@@ -2,7 +2,7 @@ import { Link } from 'react-router';
 import { useAuth } from '../auth';
 import { supabase } from '../supabase';
 import { describe, type Entry } from './activity';
-import { loadLeague, loadMembers, loadPicks, loadPlayers, loadSpots, loadStandings, loadTeams, loadTransactions, memberName, rows, useLoad, when } from './data';
+import { loadLeague, loadMembers, loadPicks, loadPlayers, loadPlayoffs, loadSpots, loadStandings, loadTeams, loadTransactions, memberName, rows, useLoad, when } from './data';
 import { nameLookup, TransactionList } from './Transactions';
 import { LoadError, Loading } from './ui';
 
@@ -12,12 +12,12 @@ export function LeagueHome() {
     const league = await loadLeague();
     return Promise.all([league, loadTeams(), loadMembers(), loadSpots(),
       rows<Entry[]>(supabase.from('audit_log').select('id, action, details, actor, created_at').order('id', { ascending: false }).limit(30)),
-      loadTransactions(10), loadPlayers(), loadPicks(), loadStandings(league.season)] as const);
+      loadTransactions(10), loadPlayers(), loadPicks(), loadStandings(league.season), loadPlayoffs(league.season)] as const);
   }, []);
 
   if (error) return <LoadError error={error} />;
   if (!data) return <Loading />;
-  const [league, , members, spots, activity, transactions, players, picks, standings] = data;
+  const [league, , members, spots, activity, transactions, players, picks, standings, playoffs] = data;
   // Teams in standings order once games have been played; record shown with ties only if any.
   const played = standings.some(s => s.wins + s.losses + s.ties > 0);
   const anyTies = standings.some(s => s.ties > 0);
@@ -36,11 +36,16 @@ export function LeagueHome() {
         <Link to="/league/members">Members</Link>
         <Link to="/league/schedule">Schedule</Link>
         <Link to="/scoreboard">Scoreboard</Link>
+        <Link to="/league/playoffs">Playoffs</Link>
+        <Link to="/league/history">History</Link>
         <Link to="/draft">Rookie draft</Link>
         <Link to="/league/picks">Draft picks</Link>
         <Link to="/league/transactions">Transactions</Link>
       </p>
 
+      {playoffs.champion && (
+        <p className="champion" role="status"><span>{league.season} champion</span> {data[1].find(t => t.id === playoffs.champion)?.name}</p>
+      )}
       <div className="scroll">
         <table className="people" aria-label="Teams">
           <thead><tr>
@@ -55,9 +60,11 @@ export function LeagueHome() {
               const count = spots.filter(s => s.team_id === team.id).length;
               const r = record.get(team.id);
               return (
-                <tr key={team.id}>
+                <tr key={team.id} className={played && i === league.rules.playoff_teams ? 'cut' : undefined}>
                   {played && <td className="num">{i + 1}</td>}
-                  <td><Link className="strong" to={`/team/${team.id}`}>{team.name}</Link></td>
+                  <td><Link className="strong" to={`/team/${team.id}`}>{team.name}</Link>
+                    {r?.clinched && <abbr className="standings-mark" title="Clinched a playoff spot">x</abbr>}
+                    {r?.eliminated && <abbr className="standings-mark" title="Eliminated from the playoffs">e</abbr>}</td>
                   <td>{m ? memberName(m) : <span className="muted">No manager</span>}</td>
                   {played && r && <>
                     <td className="num">{r.wins}-{r.losses}{anyTies ? `-${r.ties}` : ''}</td>
@@ -73,6 +80,8 @@ export function LeagueHome() {
           </tbody>
         </table>
       </div>
+
+      {played && <p className="sectionnote">The top {league.rules.playoff_teams} make the playoffs. x: clinched a spot. e: eliminated.</p>}
 
       <section className="section" aria-labelledby="transactions">
         <h2 className="subhead" id="transactions">Latest transactions</h2>

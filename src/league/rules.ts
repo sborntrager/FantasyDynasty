@@ -27,11 +27,15 @@ export const RULE_NUMBERS: [key: keyof Rules, label: string, min: number, max: n
   ['weekly_adds', 'Adds per week', 0, 50, '0 = no limit. Weeks start Wednesday'], ['season_adds', 'Adds per season', 0, 500, '0 = no limit'],
   ['review_days', 'Review days', 1, 7], ['veto_votes', 'Votes to veto', 1, 11],
   ['draft_rounds', 'Rookie draft rounds', 1, 10, 'Picks exist for the next three drafts'],
-  ['regular_weeks', 'Regular season weeks', 1, 18, 'Fantasy weeks follow NFL weeks, starting with week 1'],
+  ['regular_weeks', 'Regular season weeks', 1, 17, 'Fantasy weeks follow NFL weeks, starting with week 1'],
 ];
+
+/** Playoff sizes; 6 gives the top 2 seeds a first-round bye. */
+export const PLAYOFF_SIZES: Rules['playoff_teams'][] = [2, 4, 6, 8];
 
 export const RULE_LABELS: Record<keyof Rules, string> = {
   waiver_type: 'Waivers', trade_review: 'Trade review', trade_deadline: 'Trade deadline',
+  playoff_teams: 'Playoff teams', consolation: 'Consolation bracket',
   ...Object.fromEntries(RULE_NUMBERS.map(([key, label]) => [key, label.replace(' ($)', '')])) as Record<string, string>,
 } as Record<keyof Rules, string>;
 

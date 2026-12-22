@@ -214,6 +214,8 @@ button.link { background: none; border: 0; padding: 0; color: var(--green); text
 .number-grid input { font-size: 1rem; color: var(--ink); }
 .number-grid small { font-size: .76rem; }
 .settings .year { margin-top: 10px; max-width: 420px; }
+.settings .check { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 8px; font-size: .92rem; }
+.settings .check input { width: 18px; min-height: 0; height: 18px; margin: 0; accent-color: var(--signal); }
 .player-filters { align-items: end; }
 .player-filters .check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .player-filters .check input { width: auto; min-height: 0; }
@@ -345,4 +347,37 @@ small.block { display: block; }
   .matchup { grid-template-columns: 1fr; }
   .lineup-table .game { display: none; }
   .mobile-game { display: block; }
+}
+
+/* Playoffs and history */
+.matchup-label.center { text-align: center; padding: 0 0 12px; }
+.matchup-label { display: block; padding: 10px 4px 0; font-size: .8rem; font-weight: 700; color: var(--signal); letter-spacing: .02em; }
+.champion { margin: 14px 0 4px; padding: 14px 16px; background: var(--surface); border-left: 3px solid var(--signal); color: var(--ink); font-family: var(--display); font-size: clamp(1.4rem, 4vw, 2rem); font-weight: 800; letter-spacing: -.02em; }
+.champion span { display: block; font-family: system-ui, sans-serif; font-size: .78rem; font-weight: 700; color: var(--signal); letter-spacing: .06em; text-transform: uppercase; }
+.playoffs .year { margin-bottom: 4px; max-width: 420px; }
+.bracket { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 16px; margin-top: 12px; }
+.bracket-round { display: flex; flex-direction: column; min-width: 0; }
+.bracket-round h3 { font-size: .9rem; color: var(--ink); margin-bottom: 8px; }
+.bracket-round h3 small { font-weight: 400; margin-left: 4px; }
+.bracket-round h3.third { margin: 14px 0 8px; }
+.bracket-games { display: flex; flex-direction: column; justify-content: space-around; gap: 12px; flex: 1; }
+.bracket-game { display: grid; gap: 2px; padding: 8px 10px; background: var(--surface); border-left: 2px solid var(--line); color: var(--ink); text-decoration: none; }
+a.bracket-game:hover { background: var(--raised); }
+.bracket-game small { font-size: .76rem; }
+.bracket-side { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 28px; }
+.bracket-side .strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.bracket-side .num { font-variant-numeric: tabular-nums; color: var(--muted); }
+.bracket-side.won .strong, .bracket-side.won .num { color: var(--signal); font-weight: 800; }
+.seed { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; font-weight: 700; }
+.seed-list, .champions, .draft-results { list-style: none; padding: 0; margin: 10px 0 0; border-top: 1px solid var(--line); }
+.seed-list li, .champions li, .draft-results li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 44px; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+.seed-list li.cut { border-top: 2px solid var(--signal); }
+.new-season ul { padding-left: 18px; display: grid; gap: 4px; }
+.subhead.inline { display: inline; }
+details > summary { cursor: pointer; }
+.standings-mark { color: var(--muted); font-size: .8rem; margin-left: 6px; text-decoration: none; }
+.people tr.cut td { border-top: 2px solid var(--signal); }
+@media(max-width: 740px) {
+  .bracket { grid-auto-flow: row; }
+  .bracket-games { justify-content: flex-start; }
 }

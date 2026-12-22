@@ -94,7 +94,7 @@ describe('lineups', () => {
 
   it('saves every lineup when the week starts', async () => {
     await setLineup('comm@x.com', LINEUP);
-    expect(await t.asService('select public.run_due() as r')).toEqual([{ r: { claims: 0, trades: 0, picks: 0, lineups: 11 } }]);
+    expect(await t.asService('select public.run_due() as r')).toEqual([{ r: { claims: 0, trades: 0, picks: 0, lineups: 11, playoffs: 0 } }]);
     expect((await query<{ n: number }>(`select count(*)::int as n from public.lineups where week = 1`))[0].n).toBe(12);
   });
 });

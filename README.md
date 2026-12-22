@@ -42,7 +42,7 @@ Then open the address it prints. To try the league pages without touching the re
 
 ### Season rehearsal
 
-A made-up 12-team league plays the real 2026 NFL season on the real migrations, with a simulated clock: the rookie draft in May, then weeks 1–14 with lineups, waivers, trades, injuries and late swaps, and stats arriving as the production jobs send them. Every week's lineups, scores and standings are checked against an independent tally.
+A made-up 12-team league plays the real 2026 NFL season on the real migrations, with a simulated clock: the rookie draft in May, an 11-week regular season with lineups, waivers, trades, injuries and late swaps, 6-team playoffs in weeks 12–14 with a consolation bracket, then the rollover into 2027. Stats arrive as the production jobs send them. Every week's lineups, scores and standings, the bracket, champion and final places, and the rollover are checked against an independent tally.
 
 ```bash
 python3 dev/rehearsal_data.py
@@ -52,7 +52,7 @@ python3 dev/rehearsal_data.py
 npm run rehearsal
 ```
 
-The first command saves the real data (once, about a minute). The rehearsal writes `dev/rehearsal-data/report.md` and saves the league at three moments, which the local test backend opens on that moment's clock: `?fake=draft` (mid-draft), `?fake=week9` (a Sunday with games live) and `?fake=end` (after week 14).
+The first command saves the real data (once, about a minute). The rehearsal writes `dev/rehearsal-data/report.md` and saves the league at five moments, which the local test backend opens on that moment's clock: `?fake=draft` (mid-draft), `?fake=week9` (a Sunday with games live), `?fake=playoffs` (the semifinals' Sunday), `?fake=end` (after the final) and `?fake=next` (January 2027, after the rollover).
 
 ## Data
 
@@ -114,6 +114,8 @@ returning email, email_confirmed_at;
 **Public sign-up** should be off: Supabase → Authentication → Sign In / Providers → turn off **Allow new users to sign up**. Accounts you add in the dashboard still work.
 
 **Season.** Fantasy weeks are NFL regular-season weeks. Lineups lock player by player at kickoff, and fantasy points are always computed from stat lines and the league's scoring, so stat corrections flow through on their own. The commissioner makes the season's schedule (League → Schedule) once the NFL schedule is in. Standings count a week once all its NFL games are final, ranked by win percentage, then points for.
+
+**Playoffs and a new season.** The playoffs follow the regular season, one round a week (League settings: 2, 4, 6 or 8 teams; with 6 the top 2 seeds get a bye), with a third-place game and an optional consolation bracket. The scheduled job seeds them from the final standings and makes each round's games when the week before is final; until a round kicks off it follows stat corrections, then it stays put. Ties go to the better seed. Once there's a champion, a site admin starts the next season (League → Playoffs): the finished season is saved with its scoring and every team's final place (League → History), players on IR return to the active roster, FAAB resets, the rookie draft order and waiver order follow the results (missed the playoffs worst first, champion last), picks for a new year are created and the trade deadline moves a year on.
 
 ## Deploy
 

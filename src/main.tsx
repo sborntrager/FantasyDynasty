@@ -11,6 +11,7 @@ import { LeagueHome } from './league/LeagueHome';
 import { MatchupPage, Schedule, Scoreboard } from './league/Matchup';
 import { Members } from './league/Members';
 import { Picks } from './league/Picks';
+import { History, PlayoffsPage } from './league/Playoffs';
 import { Players } from './league/Players';
 import { Settings } from './league/Settings';
 import { TeamPage } from './league/TeamPage';
@@ -48,6 +49,8 @@ const router = createHashRouter([
       { path: 'league/members', element: league(<Members />) },
       { path: 'league/picks', element: league(<Picks />) },
       { path: 'league/transactions', element: league(<Transactions />) },
+      { path: 'league/playoffs/:season?', element: league(<PlayoffsPage />) },
+      { path: 'league/history/:season?', element: league(<History />) },
       { path: 'draft', element: league(<DraftRoom />) },
       { path: 'matchup/:week?/:team?', element: league(<MatchupPage />) },
       { path: 'scoreboard/:week?', element: league(<Scoreboard />) },

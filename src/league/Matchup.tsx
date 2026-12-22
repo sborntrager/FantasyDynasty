@@ -2,14 +2,18 @@ import { useEffect } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useAuth } from '../auth';
 import {
-  call, currentWeek, gameLine, gameOf, loadAverages, loadGames, loadLeague, loadPlayers, loadRatings, loadSeasonMatchups,
-  loadTeams, loadWeekScores, SLOT_NAMES, STARTER_SLOTS, useLoad, type MatchupResult, type NflGame, type Player, type Team, type TeamWeek,
+  call, currentWeek, gameLine, gameOf, lastWeek, loadAverages, loadGames, loadLeague, loadPlayers, loadPlayoffs, loadRatings, loadSeasonMatchups,
+  loadTeams, loadWeekScores, playoffRounds, roundName, SLOT_NAMES, STARTER_SLOTS, useLoad, type League, type MatchupResult, type NflGame,
+  type Player, type Team, type TeamWeek,
 } from './data';
 import { expectedPoints, loadModelPoints, projectWeek } from './projections';
 import { LoadError, Loading, PlayerName, useAction } from './ui';
 
 const RESERVE: Record<string, string> = { ir: 'IR', taxi: 'Taxi' };
 const points = (n: number | null | undefined) => (n === null || n === undefined ? '—' : Number(n).toFixed(2));
+/** “Semifinals”, “Consolation final”… for playoff games; nothing for the regular season. */
+const label = (m: MatchupResult, league: League) =>
+  m.bracket ? roundName(m.bracket, m.round!, playoffRounds(league.rules.playoff_teams)) : '';
 
 /** Reloads every minute while any of the week's games is being played. */
 function useLiveRefresh(games: NflGame[] | undefined, week: number | undefined, reload: () => void) {
@@ -82,9 +86,10 @@ async function loadWeek(week: number | null) {
   const league = await loadLeague();
   const games = await loadGames(league.season);
   const shown = week ?? currentWeek(games);
-  const [teams, matchups, scores, players, ratings, averages, modelPoints] = await Promise.all([loadTeams(), loadSeasonMatchups(league.season),
-    loadWeekScores(league.season, shown), loadPlayers(), loadRatings(), loadAverages(league.season), loadModelPoints()]);
-  return { league, games, week: shown, teams, matchups, scores, players, ratings, averages, modelPoints };
+  const [teams, matchups, scores, players, ratings, averages, modelPoints, playoffs] = await Promise.all([loadTeams(), loadSeasonMatchups(league.season),
+    loadWeekScores(league.season, shown), loadPlayers(), loadRatings(), loadAverages(league.season), loadModelPoints(),
+    shown > league.rules.regular_weeks ? loadPlayoffs(league.season) : null]);
+  return { league, games, week: shown, teams, matchups, scores, players, ratings, averages, modelPoints, playoffs };
 }
 
 export function MatchupPage() {
@@ -94,19 +99,33 @@ export function MatchupPage() {
   useLiveRefresh(data?.games, data?.week, reload);
   if (error) return <LoadError error={error} />;
   if (!data) return <Loading />;
-  const { league, games, week, teams, matchups, scores, players, ratings, averages, modelPoints } = data;
+  const { league, games, week, teams, matchups, scores, players, ratings, averages, modelPoints, playoffs } = data;
   const teamId = Number(params.team) || access.teamId || teams[0]?.id;
   const matchup = matchups.find(m => m.week === week && (m.home_team === teamId || m.away_team === teamId));
   const byId = new Map(players.map(p => [p.id, p]));
   const projection = (p: Player) => projectWeek(p, gameOf(p, games, week), averages.get(p.id), modelPoints.get(p.id));
-  const last = Math.max(league.rules.regular_weeks, ...matchups.map(m => m.week));
+  const last = Math.max(lastWeek(league.rules), ...matchups.map(m => m.week));
   const team = (id: number) => teams.find(t => t.id === id)!;
+  const regular = league.rules.regular_weeks;
+  /** Why a team has no game this week. */
+  const noGame = () => {
+    if (!matchups.length) return 'The commissioner hasn’t made this season’s schedule yet.';
+    if (week > lastWeek(league.rules)) return `The ${league.season} season is over.`;
+    if (week <= regular) return 'No matchup this week.';
+    const name = team(teamId)?.name ?? 'This team';
+    const round = (playoffs?.games ?? []).filter(g => g.round === week - regular);
+    if (round.some(g => g.bye && g.home === teamId)) return `${name} has a bye this week.`;
+    if (round.some(g => g.home === teamId || g.away === teamId)) return `${name}’s opponent is set when week ${week - 1} is final.`;
+    if (!round.length || round.some(g => !g.bye && (g.home === null || g.away === null))) return `Week ${week} playoff games are set when week ${week - 1} is final.`;
+    return `${name} has no playoff game this week.`;
+  };
 
   return (
     <main className="shell">
       <title>{`Week ${week} matchup`}</title>
       <div className="heading"><h1>Matchup</h1><small><Link to={`/scoreboard/${week}`}>Scoreboard</Link> · <Link to="/league/schedule">Schedule</Link></small></div>
       <WeekNav week={week} last={last} to={w => `/matchup/${w}/${teamId}`} />
+      {matchup?.bracket && <p className="matchup-label center"><Link to="/league/playoffs">{label(matchup, league)}</Link></p>}
       {matchup ? (
         <div className="matchup">
           {[matchup.home_team, matchup.away_team].map(id => (
@@ -116,19 +135,19 @@ export function MatchupPage() {
         </div>
       ) : (
         <p className="sectionnote">
-          {!matchups.length ? 'The commissioner hasn’t made this season’s schedule yet.'
-            : week > league.rules.regular_weeks ? `The ${league.rules.regular_weeks}-week regular season is over.` : 'No matchup this week.'}{' '}
-          <Link to="/league/schedule">Schedule</Link>
+          {noGame()}{' '}
+          <Link to={week > regular ? '/league/playoffs' : '/league/schedule'}>{week > regular ? 'Playoff bracket' : 'Schedule'}</Link>
         </p>
       )}
     </main>
   );
 }
 
-function MatchupLine({ m, team }: { m: MatchupResult; team: (id: number) => Team }) {
+function MatchupLine({ m, team, label }: { m: MatchupResult; team: (id: number) => Team; label?: string }) {
   const winner = m.final ? (Number(m.home_points) > Number(m.away_points) ? m.home_team : Number(m.away_points) > Number(m.home_points) ? m.away_team : 0) : 0;
   return (
     <li>
+      {label && <span className="matchup-label">{label}</span>}
       <Link className="matchup-line" to={`/matchup/${m.week}/${m.home_team}`}>
         <span className={winner === m.home_team ? 'strong' : undefined}>{team(m.home_team).name}</span>
         <span className="num">{points(m.home_points)}</span>
@@ -158,9 +177,10 @@ export function Scoreboard() {
     <main className="shell narrow">
       <title>{`Week ${week} scoreboard`}</title>
       <div className="heading"><h1>Scoreboard</h1><small>{live ? 'Live · updates every few minutes' : shown[0]?.final ? 'Final' : ''}</small></div>
-      <WeekNav week={week} last={Math.max(league.rules.regular_weeks, ...matchups.map(m => m.week))} to={w => `/scoreboard/${w}`} />
-      {shown.length ? <ul className="matchups">{shown.map(m => <MatchupLine key={m.id} m={m} team={team} />)}</ul>
-        : <p className="sectionnote">No matchups this week. <Link to="/league/schedule">Schedule</Link></p>}
+      <WeekNav week={week} last={Math.max(lastWeek(league.rules), ...matchups.map(m => m.week))} to={w => `/scoreboard/${w}`} />
+      {shown.length ? <ul className="matchups">{shown.map(m => <MatchupLine key={m.id} m={m} team={team} label={label(m, league)} />)}</ul>
+        : <p className="sectionnote">No matchups this week.{' '}
+          {week > league.rules.regular_weeks ? <Link to="/league/playoffs">Playoff bracket</Link> : <Link to="/league/schedule">Schedule</Link>}</p>}
     </main>
   );
 }
@@ -189,7 +209,7 @@ export function Schedule() {
   return (
     <main className="shell narrow">
       <title>{`${league.season} schedule`}</title>
-      <div className="heading"><h1>{league.season} schedule</h1><small>{league.rules.regular_weeks}-week regular season</small></div>
+      <div className="heading"><h1>{league.season} schedule</h1><small>{league.rules.regular_weeks}-week regular season · <Link to="/league/playoffs">playoffs</Link></small></div>
       {canManage && (
         <p className="tools">
           <button type="button" className="button small" disabled={busy} onClick={make}>{matchups.length ? 'Remake schedule' : 'Make schedule'}</button>
@@ -201,9 +221,10 @@ export function Schedule() {
       {weeks.map(week => (
         <section key={week} className="section" aria-labelledby={`week-${week}`}>
           <h2 className="subhead" id={`week-${week}`}>
-            Week {week}{week === now && games.length ? <small className="muted"> · this week</small> : null}
+            Week {week}{week > league.rules.regular_weeks ? <small className="muted"> · playoffs</small> : null}
+            {week === now && games.length ? <small className="muted"> · this week</small> : null}
           </h2>
-          <ul className="matchups">{matchups.filter(m => m.week === week).map(m => <MatchupLine key={m.id} m={m} team={team} />)}</ul>
+          <ul className="matchups">{matchups.filter(m => m.week === week).map(m => <MatchupLine key={m.id} m={m} team={team} label={label(m, league)} />)}</ul>
         </section>
       ))}
       {weeks.length > 0 && <p className="tools"><button type="button" className="button small" onClick={() => navigate(`/scoreboard/${now}`)}>This week’s scoreboard</button></p>}
