@@ -28,6 +28,7 @@ export const RULE_NUMBERS: [key: keyof Rules, label: string, min: number, max: n
   ['review_days', 'Review days', 1, 7], ['veto_votes', 'Votes to veto', 1, 11],
   ['draft_rounds', 'Rookie draft rounds', 1, 10, 'Picks exist for the next three drafts'],
   ['regular_weeks', 'Regular season weeks', 1, 17, 'Fantasy weeks follow NFL weeks, starting with week 1'],
+  ['battle_clock', 'Pick clock (seconds)', 15, 300],
 ];
 
 /** Playoff sizes; 6 gives the top 2 seeds a first-round bye. */
@@ -35,8 +36,9 @@ export const PLAYOFF_SIZES: Rules['playoff_teams'][] = [2, 4, 6, 8];
 
 export const RULE_LABELS: Record<keyof Rules, string> = {
   waiver_type: 'Waivers', trade_review: 'Trade review', trade_deadline: 'Trade deadline',
-  playoff_teams: 'Playoff teams', consolation: 'Consolation bracket',
+  playoff_teams: 'Playoff teams', consolation: 'Consolation bracket', battle: 'Sunday Battle', battle_time: 'Sunday Battle draft time',
   ...Object.fromEntries(RULE_NUMBERS.map(([key, label]) => [key, label.replace(' ($)', '')])) as Record<string, string>,
+  battle_clock: 'Sunday Battle pick clock',
 } as Record<keyof Rules, string>;
 
 /** How rule values read in the activity log. */

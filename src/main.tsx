@@ -6,6 +6,7 @@ import { SignIn } from './account/SignIn';
 import { Splash } from './Splash';
 import { AuthProvider, RequireLeague, useAuth } from './auth';
 import { Layout, RouteError } from './Layout';
+import { BattlePage } from './league/Battle';
 import { DraftRoom } from './league/Draft';
 import { LeagueHome } from './league/LeagueHome';
 import { MatchupPage, Schedule, Scoreboard } from './league/Matchup';
@@ -13,6 +14,9 @@ import { Members } from './league/Members';
 import { Picks } from './league/Picks';
 import { History, PlayoffsPage } from './league/Playoffs';
 import { Players } from './league/Players';
+import { PowerRankings } from './league/Power';
+import { RecapPage } from './league/Recap';
+import { RecordsPage } from './league/Records';
 import { Settings } from './league/Settings';
 import { TeamPage } from './league/TeamPage';
 import { TradeBuilder, Trades } from './league/Trades';
@@ -51,6 +55,10 @@ const router = createHashRouter([
       { path: 'league/transactions', element: league(<Transactions />) },
       { path: 'league/playoffs/:season?', element: league(<PlayoffsPage />) },
       { path: 'league/history/:season?', element: league(<History />) },
+      { path: 'league/records/:season?', element: league(<RecordsPage />) },
+      { path: 'league/power', element: league(<PowerRankings />) },
+      { path: 'league/recap/:season?/:week?', element: league(<RecapPage />) },
+      { path: 'league/battle/:week?', element: league(<BattlePage />) },
       { path: 'draft', element: league(<DraftRoom />) },
       { path: 'matchup/:week?/:team?', element: league(<MatchupPage />) },
       { path: 'scoreboard/:week?', element: league(<Scoreboard />) },

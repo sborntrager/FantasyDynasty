@@ -12,6 +12,7 @@
 // The 2026 season is made up: weeks 1–14 played, week 15 under way (some games final, some live, some later),
 // with a schedule, week 1 lineups that carry over, and stat lines scaled to each player's projection.
 // Week 15 is the first round of the 6-team playoffs.
+// Week 16 falls on a real NFL weekend, and its Sunday Battle draft starts two minutes after the page loads.
 // To skip ahead to the next waiver run, the end of trade reviews and the end of the pick on the clock, run
 // `await fakeBackend.runDue()` in the console.
 //
@@ -101,6 +102,7 @@ async function setUp() {
   await asUser(6, `select public.propose_trade(6, $1, '{}', $2, '{}')`, [[player(5, 3)], [player(6, 4)]]);
   await asUser(7, `select public.accept_trade((select max(id) from public.trades))`);
   await seedSeason(snapshot, ranked.slice(0, 168));
+  await seedBattle();
 }
 
 /** A made-up 2026 NFL season with stats for rostered players, the league schedule and week 1 lineups. */
@@ -160,6 +162,29 @@ async function seedSeason(snapshot: PlayerSnapshot, rostered: string[]) {
   }
   // The scheduled job seeds the playoffs: week 15 is the first round.
   await db.query('select private.update_playoffs(1)');
+}
+
+/**
+ * Week 16 on a real NFL weekend: a Thursday game, a Monday game and the rest on the coming Sunday. Its Sunday
+ * Battle has four teams in (Hard Knocks, and the teams of manager1 to manager3), and the draft starts two
+ * minutes after the page loads. Teams with no draft room open are picked for, so sign in as one of them to pick.
+ */
+async function seedBattle() {
+  await db.exec(`
+    with day as (
+      select (date_trunc('week', now() at time zone 'America/New_York'))::date + 6 as this_sunday,
+             (now() at time zone 'America/New_York')::date as today
+    ), s as (
+      select case when this_sunday - today >= 4 then this_sunday else this_sunday + 7 end as sunday from day
+    ), games as (
+      select g.id, row_number() over (order by g.id) as n from public.nfl_games g where g.season = 2026 and g.week = 16
+    )
+    update public.nfl_games g set kickoff = ((s.sunday + case x.n when 1 then -3 when 2 then 1 else 0 end)
+        + case when x.n <= 2 then time '20:15' when x.n = 3 then time '20:20' when x.n % 2 = 0 then time '13:00' else time '16:25' end)
+        at time zone 'America/New_York'
+    from s, games x where g.id = x.id;`);
+  for (const n of [2, 4, 5, 6]) await asUser(n, 'select public.join_battle(16)');
+  await db.exec(`update public.battles set draft_at = now() + interval '2 minutes'`);
 }
 
 /** Runs SQL as fake account n, as the Data API would. */

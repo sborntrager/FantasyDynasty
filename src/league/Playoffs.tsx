@@ -10,7 +10,7 @@ const points = (n: number | null) => (n === null ? '' : Number(n).toFixed(2));
 const record = (r: { wins: number; losses: number; ties: number }) => `${r.wins}-${r.losses}${r.ties ? `-${r.ties}` : ''}`;
 
 /** Seasons to choose from: the one being played and every finished one. */
-function SeasonTabs({ seasons, shown, to }: { seasons: number[]; shown: number; to: (season: number) => string }) {
+export function SeasonTabs({ seasons, shown, to }: { seasons: number[]; shown: number; to: (season: number) => string }) {
   const navigate = useNavigate();
   if (seasons.length < 2) return null;
   return (
@@ -172,7 +172,7 @@ export function History() {
   return (
     <main className="shell narrow">
       <title>{`${league.name} history`}</title>
-      <div className="heading"><h1>History</h1><small><Link to="/league/playoffs">{league.season} playoffs</Link></small></div>
+      <div className="heading"><h1>History</h1><small><Link to="/league/records">Records</Link> · <Link to="/league/playoffs">{league.season} playoffs</Link></small></div>
 
       <section aria-labelledby="champions">
         <h2 className="subhead" id="champions">Champions</h2>

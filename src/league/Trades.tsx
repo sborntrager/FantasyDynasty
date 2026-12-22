@@ -6,8 +6,10 @@ import {
   byPositionAndRating, call, loadLeague, loadPicks, loadPlayers, loadRatings, loadSpots, loadTeams, loadTrades, rows, useLoad, when,
   type League, type Pick, type Player, type Trade, type TradeItem,
 } from './data';
+import { TradeAnalysis } from './TradeAnalysis';
 import { nameLookup, type Names } from './Transactions';
 import { LoadError, Loading, PlayerName, useAction } from './ui';
+import { loadAnalysis, type Analysis } from './value';
 
 const loadVotes = () => rows<{ trade_id: number }[]>(supabase.from('trade_votes').select('trade_id'));
 
@@ -34,9 +36,10 @@ function statusLine(trade: Trade, league: League) {
 }
 
 /** What each team gives in a trade, with dynasty ratings. */
-function TradeCard({ trade, n, byId, ratings, league, children }: {
-  trade: Trade; n: Names; byId: Map<string, Player>; ratings: Map<string, number>; league: League; children?: ReactNode;
+function TradeCard({ trade, n, byId, ratings, league, analysis, picks, children }: {
+  trade: Trade; n: Names; byId: Map<string, Player>; ratings: Map<string, number>; league: League; analysis: Analysis; picks: Pick[]; children?: ReactNode;
 }) {
+  const open = trade.status === 'offered' || trade.status === 'review';
   return (
     <article className="trade">
       <div className="trade-sides">
@@ -48,6 +51,12 @@ function TradeCard({ trade, n, byId, ratings, league, children }: {
         ))}
       </div>
       {trade.note && <p className="trade-note">“{trade.note}”</p>}
+      {open && (
+        <details className="analyze">
+          <summary>Analyze</summary>
+          <TradeAnalysis teams={[trade.from_team, trade.to_team]} assets={trade.items} analysis={analysis} picks={picks} players={byId} n={n} />
+        </details>
+      )}
       <p className="sectionnote">{statusLine(trade, league)}</p>
       {children && <div className="actions">{children}</div>}
     </article>
@@ -78,13 +87,13 @@ export function Trades() {
   const { access, canManage } = useAuth();
   const mine = access.teamId;
   const location = useLocation();
-  const { data, error, reload } = useLoad(() => Promise.all([loadTrades(), loadTeams(), loadPlayers(), loadPicks(), loadRatings(), loadLeague(), loadVotes()]), []);
+  const { data, error, reload } = useLoad(() => Promise.all([loadTrades(), loadTeams(), loadPlayers(), loadPicks(), loadRatings(), loadLeague(), loadVotes(), loadAnalysis()]), []);
   const [notice, setNotice] = useState<string>(location.state?.notice ?? '');
   const { busy, error: actionError, run } = useAction();
 
   if (error) return <LoadError error={error} />;
   if (!data) return <Loading />;
-  const [trades, teams, players, picks, ratings, league, votes] = data;
+  const [trades, teams, players, picks, ratings, league, votes, analysis] = data;
   const n = nameLookup(teams, players, picks);
   const byId = new Map(players.map(p => [p.id, p]));
   const voted = new Set(votes.map(v => v.trade_id));
@@ -94,7 +103,7 @@ export function Trades() {
     reload();
   });
   const card = (trade: Trade, actions?: ReactNode) => (
-    <TradeCard key={trade.id} trade={trade} n={n} byId={byId} ratings={ratings} league={league}>{actions}</TradeCard>
+    <TradeCard key={trade.id} trade={trade} n={n} byId={byId} ratings={ratings} league={league} analysis={analysis} picks={picks}>{actions}</TradeCard>
   );
   const inTrade = (t: Trade) => mine === t.from_team || mine === t.to_team;
 
@@ -183,25 +192,25 @@ export function TradeBuilder() {
   const [params] = useSearchParams();
   const counter = Number(params.get('counter')) || null;
   const { access } = useAuth();
-  const { data, error } = useLoad(() => Promise.all([loadTeams(), loadSpots(), loadPlayers(), loadRatings(), loadPicks(), counter ? loadTrades() : Promise.resolve([])]),
+  const { data, error } = useLoad(() => Promise.all([loadTeams(), loadSpots(), loadPlayers(), loadRatings(), loadPicks(), counter ? loadTrades() : Promise.resolve([]), loadAnalysis()]),
     [teamId, counter]);
   if (error) return <LoadError error={error} />;
   if (!data) return <Loading />;
-  const [teams, spots, players, ratings, picks, trades] = data;
+  const [teams, spots, players, ratings, picks, trades, analysis] = data;
   const them = teams.find(t => t.id === Number(teamId));
   const mine = teams.find(t => t.id === access.teamId);
   if (!mine) return <main className="shell narrow"><h1>Propose a trade</h1><p className="sectionnote">You need a team to make trades.</p></main>;
   if (!them || them.id === mine.id) return <main className="shell narrow"><h1>Propose a trade</h1><p className="sectionnote"><Link to="/trades">Choose a team to trade with</Link></p></main>;
   const original = trades.find(t => t.id === counter && t.status === 'offered' && t.to_team === mine.id && t.from_team === them.id);
   return <OfferForm key={`${them.id}-${original?.id}`} mine={mine.id} them={them.id} n={nameLookup(teams, players, picks)} spots={spots} players={players}
-    ratings={ratings} picks={picks} original={original} />;
+    ratings={ratings} picks={picks} original={original} analysis={analysis} />;
 }
 
 const key = (i: { player_id: string | null; pick_id: number | null }) => (i.player_id ? `p:${i.player_id}` : `k:${i.pick_id}`);
 
-function OfferForm({ mine, them, n, spots, players, ratings, picks, original }: {
+function OfferForm({ mine, them, n, spots, players, ratings, picks, original, analysis }: {
   mine: number; them: number; n: Names; spots: { player_id: string; team_id: number }[]; players: Player[];
-  ratings: Map<string, number>; picks: Pick[]; original?: Trade;
+  ratings: Map<string, number>; picks: Pick[]; original?: Trade; analysis: Analysis;
 }) {
   const navigate = useNavigate();
   // A counteroffer starts from the offer it answers.
@@ -225,6 +234,11 @@ function OfferForm({ mine, them, n, spots, players, ratings, picks, original }: 
   };
   const give = pickedFrom(mine);
   const get = pickedFrom(them);
+  const moving = (team: number, s: typeof give) => [
+    ...s.players.map(id => ({ from_team: team, player_id: id, pick_id: null })),
+    ...s.picks.map(id => ({ from_team: team, player_id: null, pick_id: id })),
+  ];
+  const assets = [...moving(mine, give), ...moving(them, get)];
 
   const send = (e: FormEvent) => {
     e.preventDefault();
@@ -273,6 +287,7 @@ function OfferForm({ mine, them, n, spots, players, ratings, picks, original }: 
             {column(mine, 'You give')}
             {column(them, `${n.team(them)} gives`)}
           </div>
+          {assets.length > 0 && <TradeAnalysis teams={[mine, them]} assets={assets} analysis={analysis} picks={picks} players={byId} n={n} />}
           <label className="form">Message (optional)<textarea rows={2} maxLength={300} value={message} onChange={e => setMessage(e.target.value)} /></label>
           {original && <p className="sectionnote">Sending this rejects their offer.</p>}
           <p className="send"><button className="button primary" disabled={!(give.players.length + give.picks.length) || !(get.players.length + get.picks.length)}>

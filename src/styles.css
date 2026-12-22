@@ -381,3 +381,58 @@ details > summary { cursor: pointer; }
   .bracket { grid-auto-flow: row; }
   .bracket-games { justify-content: flex-start; }
 }
+
+/* Extras: trade analyzer, power rankings, recap, records */
+.analyze > summary { display: flex; align-items: center; min-height: 32px; font-size: .88rem; font-weight: 650; color: var(--signal); }
+.analysis { display: grid; gap: 10px; margin-top: 16px; padding: 12px 14px; background: var(--surface); border-left: 2px solid var(--signal); }
+.trade .analysis { margin-top: 6px; background: var(--raised); }
+.analysis h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; font-size: .95rem; color: var(--ink); }
+.analysis h3 span { font-size: .85rem; font-weight: 700; }
+.analysis h3 .ahead { color: var(--signal); }
+.analysis h3 .even { color: var(--green); }
+.analysis h4 { margin: 0 0 4px; font-size: .85rem; color: var(--muted); }
+.analysis .assets li > span { min-width: 0; color: var(--ink); }
+.lineup-change { margin-top: 6px; font-size: .85rem; }
+.up { color: var(--green); }
+.down { color: #f4a09a; }
+.power td.num .up, .power td.num .down { font-size: .82rem; font-weight: 700; }
+.recap-headline { margin: 4px 0 14px; padding: 12px 14px; background: var(--surface); border-left: 3px solid var(--signal); color: var(--ink); font-size: 1.05rem; }
+.recap-line { margin: 14px 0 4px; color: var(--ink); }
+.highlights { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--line); }
+.highlights li { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; padding: 9px 4px; border-bottom: 1px solid var(--line); color: var(--ink); }
+.highlights li > span:first-child { color: var(--muted); font-size: .85rem; font-weight: 650; }
+.recap-games { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
+.recap-games li > * { display: grid; gap: 2px; height: 100%; padding: 8px 10px; background: var(--surface); border-left: 2px solid var(--line); color: var(--ink); text-decoration: none; }
+.recap-games a:hover { background: var(--raised); }
+.recap-games .matchup-label { padding: 0 0 2px; }
+.recap-games li span { display: flex; justify-content: space-between; gap: 8px; }
+.recap-games .won { color: var(--signal); font-weight: 750; }
+.recap-games .num, .rank-list .num { font-variant-numeric: tabular-nums; }
+.records { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px 28px; margin: 6px 0 28px; }
+.record h3 { margin-top: 10px; font-size: .95rem; }
+.rank-list { list-style: none; padding: 0; margin: 6px 0 0; border-top: 1px solid var(--line); counter-reset: rank; }
+.rank-list li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 44px; padding: 6px 4px; border-bottom: 1px solid var(--line); color: var(--ink); }
+.rank-list li::before { counter-increment: rank; content: counter(rank); color: var(--muted); font-size: .8rem; font-weight: 700; }
+.rank-list .num { font-weight: 700; }
+@media(max-width: 420px) {
+  .highlights li { grid-template-columns: 1fr; gap: 2px; }
+}
+/* Sunday Battle */
+.battle .heading { align-items: end; }
+.week-pick { display: grid; gap: 5px; font-size: .85rem; color: var(--muted); }
+.week-pick select { width: auto; }
+.battle .draft-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.battle .draft-status .button { margin-left: auto; }
+.battle .draft-status .clock { margin-left: 0; }
+.battle .queue { margin: 4px 0 0; }
+.battle-teams { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 10px; }
+.battle-team { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.battle-team.current { outline: 2px solid var(--signal); outline-offset: -2px; background: var(--raised); }
+.battle-team h3 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0 0 6px; font-size: .95rem; }
+.battle-team h3 small { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.battle-team ul { list-style: none; padding: 0; margin: 0; }
+.battle-team li { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 4px 0; border-top: 1px solid var(--line); font-size: .88rem; }
+.battle-team li .slot { color: var(--muted); font-size: .75rem; font-weight: 700; }
+.battle-team li small { color: var(--muted); }
+.battle-team .num { font-variant-numeric: tabular-nums; }
+.battle td.when { white-space: nowrap; }

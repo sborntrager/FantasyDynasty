@@ -10,6 +10,8 @@ export type Rules = {
   waiver_type: 'rolling' | 'faab'; faab_budget: number; waiver_days: number; weekly_adds: number; season_adds: number;
   trade_review: 'none' | 'commissioner' | 'vote'; review_days: number; veto_votes: number; trade_deadline: string | null; draft_rounds: number;
   regular_weeks: number; playoff_teams: 2 | 4 | 6 | 8; consolation: boolean;
+  /** Sunday Battle: on or off, draft time (Central, “11:00”) and pick clock in seconds. */
+  battle: boolean; battle_time: string; battle_clock: number;
 };
 export type League = { id: number; name: string; season: number; scoring: Record<string, number>; roster_slots: Record<SlotKey, number>; rules: Rules };
 export type Team = { id: number; name: string; waiver_priority: number; faab_left: number; autopick: boolean };

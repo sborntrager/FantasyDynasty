@@ -17,6 +17,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import type { PlayerSnapshot } from '../src/data';
 import { model } from '../src/research/model';
+import { leagueRecords, powerRankings, weekRecap, winPct, type StarterRow } from '../src/league/stats';
 import { createDb } from '../supabase/tests/db';
 
 // The app's lineup helpers import the Supabase client, which reads the page address.
@@ -27,6 +28,7 @@ type Player = import('../src/league/data').Player;
 type NflGame = import('../src/league/data').NflGame;
 type TeamWeek = import('../src/league/data').TeamWeek;
 type Playoffs = import('../src/league/data').Playoffs;
+type MatchupResult = import('../src/league/data').MatchupResult;
 type Starters = import('../src/league/projections').Starters;
 
 const DIR = new URL('./rehearsal-data/', import.meta.url);
@@ -809,6 +811,127 @@ it('plays the 2026 season', { timeout: 3_600_000 }, async () => {
     }
   }
 
+  // Sunday Battle: teams that sign up on Saturday draft five Sunday players at 11 AM Central (noon
+  // Eastern). Teams 1–3 keep the draft room open and pick; the others are picked for. Every pick and score
+  // is checked against this tally, and the scores must stay put once the Sunday night game is over. ---------
+  type BattleState = {
+    id: number | null; status: string | null; on_clock: number | null; draft_at: string;
+    teams: { team_id: number; points: number; place: number | null }[];
+    picks: { overall: number; round: number; team_id: number; player_id: string | null; slot: string | null; auto: boolean; points: number | null }[];
+    board: { team_id: number; battles: number; wins: number; points: number }[];
+  };
+  const PRESENT = [1, 2, 3];
+  const BATTLE_OUT = new Set(['Out', 'IR', 'PUP', 'NA', 'Sus']);
+  const battleLines: string[] = [];
+  const battleWins = new Map<number, number>();
+  const kept = new Map<number, string>(); // week → each team's points when the battle ended
+  let battleTimeouts = 0;
+  const sundayGames = (week: number) => games.filter(g => g.week === week && weekdayOf(etDay(kickoff(g))) === 0);
+  const battleState = async (week: number) =>
+    (await t.as<{ b: BattleState }>(manager(5), 'select public.sunday_battle($1, $2) as b', [SEASON, week]))[0].b;
+  /** The draft rooms of teams 1–3 check in every few seconds. */
+  const stayHere = (battle: number) => q('update public.battle_teams set seen_at = now() where battle_id = $1 and team_id = any($2)', [battle, PRESENT]);
+  async function battleSignUp() {
+    const w = weekNow();
+    if (w > LAST || !sundayGames(w).length) return;
+    for (let team = 1; team <= 12; team++) {
+      if ((team + w) % 5 === 0) continue; // a couple of teams sit each week out
+      await act(manager(team), 'join_battle', 'select public.join_battle($1)', [w]);
+    }
+  }
+  async function battleCheckIn() {
+    const b = await battleState(weekNow());
+    for (const team of PRESENT) if (b.id && b.teams.some(x => x.team_id === team)) await act(manager(team), 'check_battle', 'select public.check_battle($1)', [b.id]);
+  }
+  async function battleDraft() {
+    const w = weekNow();
+    await service('select public.run_battles()'); // the job that runs every minute starts the draft
+    let b = await battleState(w);
+    const id = b.id;
+    if (!id || Date.parse(b.draft_at) > clock) return; // before the season, the next battle is still days off
+    if (b.status !== 'drafting' && b.status !== 'playing') { problem(`Week ${w}: the Sunday Battle didn't start (${b.status}).`); return; }
+    let timeouts = 0;
+    for (let guard = 0; b.status === 'drafting' && guard < 100; guard++) {
+      clock += 15_000; // a pick every 15 seconds
+      const pick = b.picks.find(p => p.overall === b.on_clock)!;
+      if (!PRESENT.includes(pick.team_id)) problem(`Week ${w}: ${NAMES[pick.team_id - 1]} had nobody in the Sunday Battle draft room but was put on the clock.`);
+      const open = ['QB', 'RB', 'WR', 'TE', 'FLEX'].filter(s => !b.picks.some(p => p.team_id === pick.team_id && p.slot === s));
+      const taken = new Set(b.picks.map(p => p.player_id));
+      const pool = await q<{ player_id: string; position: string; injury_status: string | null }>(`select c.player_id, p.position, p.injury_status
+        from public.battle_pool c join public.players p on p.id = c.player_id where c.battle_id = $1 order by c.value desc, p.name, p.id`, [id]);
+      const choice = pool.find(p => !taken.has(p.player_id) && lockTime(p.player_id, w) > clock && !BATTLE_OUT.has(p.injury_status ?? '')
+        && (open.includes(p.position) || (p.position !== 'QB' && open.includes('FLEX'))));
+      await stayHere(id);
+      if (!choice || (pick.team_id === 3 && pick.round === 2 && w % 3 === 0)) {
+        clock += 61_000; // team 3 lets its clock run out
+        timeouts++;
+        await stayHere(id);
+        await service('select public.run_battles()');
+      } else {
+        await act(manager(pick.team_id), 'battle_pick', 'select public.battle_pick($1, $2)', [id, choice.player_id]);
+      }
+      b = await battleState(w);
+    }
+    battleTimeouts += timeouts;
+    if (b.status !== 'playing') { problem(`Week ${w}: the Sunday Battle draft didn't finish (${b.status}).`); return; }
+
+    const sunday = new Set(sundayGames(w).flatMap(g => [g.home, g.away]));
+    const pickedAt = new Map((await q<{ player_id: string; picked_at: Date }>(
+      'select player_id, picked_at from public.battle_picks where battle_id = $1 and player_id is not null', [id])).map(r => [r.player_id, r.picked_at.getTime()]));
+    for (const p of b.picks) {
+      if (!p.player_id) { notes.push(`Week ${w}: ${NAMES[p.team_id - 1]}'s round ${p.round} Sunday Battle pick was skipped: nobody left fit.`); continue; }
+      const name = players.get(p.player_id)?.name ?? p.player_id;
+      if (!sunday.has(players.get(p.player_id)?.nfl_team ?? '')) problem(`Week ${w}: ${name} has no Sunday game but was drafted in the Sunday Battle.`);
+      if (pickedAt.get(p.player_id)! >= lockTime(p.player_id, w)) problem(`Week ${w}: ${name} was drafted in the Sunday Battle after his game started.`);
+      if (!PRESENT.includes(p.team_id) && !p.auto) problem(`Week ${w}: ${NAMES[p.team_id - 1]} wasn't in the Sunday Battle draft room but made a pick.`);
+    }
+    if (b.picks.filter(p => PRESENT.includes(p.team_id) && p.auto).length !== timeouts) {
+      problem(`Week ${w}: ${b.picks.filter(p => PRESENT.includes(p.team_id) && p.auto).length} Sunday Battle picks were made for teams in the room; ${timeouts} clocks ran out.`);
+    }
+    for (const x of b.teams) {
+      const filled = b.picks.filter(p => p.team_id === x.team_id && p.slot).map(p => p.slot).sort().join(', ');
+      if (filled !== 'FLEX, QB, RB, TE, WR') problem(`Week ${w}: ${NAMES[x.team_id - 1]}'s Sunday Battle lineup is ${filled}.`);
+    }
+    const drafted = b.picks.flatMap(p => (p.player_id ? [p.player_id] : []));
+    if (new Set(drafted).size !== drafted.length) problem(`Week ${w}: a player was drafted twice in the Sunday Battle.`);
+    const afternoon = Math.min(...sundayGames(w).map(kickoff).filter(k => k > Date.parse(b.draft_at)));
+    if (clock > afternoon) notes.push(`Week ${w}: the Sunday Battle draft ran past the first afternoon kickoff.`);
+  }
+  /** Run by the job once the Sunday night game is final: the battle ends with this tally's ESPN numbers. */
+  async function battleFinish() {
+    await service('select public.run_battles()');
+    const [row] = await q<{ week: number }>(`select week from public.battles where season = $1 and status in ('playing', 'final') order by week desc limit 1`, [SEASON]);
+    if (!row || kept.has(row.week)) return;
+    const w = row.week;
+    const b = await battleState(w);
+    if (b.status !== 'final') { problem(`Week ${w}: the Sunday Battle didn't end after the Sunday night game (${b.status}).`); return; }
+    const expected = new Map(b.teams.map(x => [x.team_id, 0]));
+    for (const p of b.picks.filter(x => x.player_id)) {
+      const points = pointsOf(statsFor(w, p.player_id!, 'espn'), players.get(p.player_id!)!.position);
+      expected.set(p.team_id, expected.get(p.team_id)! + points);
+      if (Math.abs(Number(p.points) - points) > 0.001) problem(`Week ${w}: ${players.get(p.player_id!)?.name} has ${p.points} Sunday Battle points, expected ${points}.`);
+    }
+    for (const x of b.teams) {
+      if (Math.abs(Number(x.points) - expected.get(x.team_id)!) > 0.001) problem(`Week ${w}: ${NAMES[x.team_id - 1]} has ${x.points} Sunday Battle points, expected ${expected.get(x.team_id)!.toFixed(2)}.`);
+    }
+    const best = Math.max(...expected.values());
+    const winners = b.teams.filter(x => Math.abs(expected.get(x.team_id)! - best) < 0.001).map(x => x.team_id).sort((x, y) => x - y);
+    const placed = b.teams.filter(x => x.place === 1).map(x => x.team_id).sort((x, y) => x - y);
+    if (winners.join() !== placed.join()) problem(`Week ${w}: the Sunday Battle winner is ${placed.map(id => NAMES[id - 1])}, expected ${winners.map(id => NAMES[id - 1])}.`);
+    for (const team of winners) battleWins.set(team, (battleWins.get(team) ?? 0) + 1);
+    kept.set(w, JSON.stringify(b.teams.map(x => [x.team_id, Number(x.points)])));
+    const lineup = b.picks.filter(p => p.team_id === winners[0] && p.player_id)
+      .map(p => `${p.slot} ${players.get(p.player_id!)?.name} ${Number(p.points).toFixed(2)}`);
+    battleLines.push(`**Week ${w}:** ${b.teams.length} teams. ${winners.map(id => NAMES[id - 1]).join(' and ')} won with ${best.toFixed(2)} (${lineup.join(', ')}).`);
+  }
+  /** After the final stats come in, every battle that ended keeps its scores. */
+  async function battleKept() {
+    for (const [w, points] of kept) {
+      const b = await battleState(w);
+      if (JSON.stringify(b.teams.map(x => [x.team_id, Number(x.points)])) !== points) problem(`Week ${w}: the Sunday Battle scores changed after it ended.`);
+    }
+  }
+
   // The season, a day at a time -----------------------------------------------------------------
   const kicks = [...new Set(games.filter(g => g.week <= LAST).map(kickoff))].sort((a, b) => a - b);
   const snapshots = new Map([[9, 'week9'], [WEEKS + 2, 'playoffs']]);
@@ -834,7 +957,10 @@ it('plays the 2026 season', { timeout: 3_600_000 }, async () => {
       events.push([et(day, '20:00'), lineupMoves]);
     }
     if (weekday === 4) events.push([et(day, '10:00'), () => reviewTrades(week() === 5, week() === 9 && rules.trade_review === 'vote')]);
-    if (weekday === 6) events.push([et(day, '16:00'), injuryReport]);
+    if (weekday === 6) events.push([et(day, '16:00'), injuryReport], [et(day, '17:00'), battleSignUp]);
+    if (weekday === 0) events.push([et(day, '12:00') - 10_000, battleCheckIn], [et(day, '12:00'), battleDraft]);
+    if (weekday === 1) events.push([et(day, '06:00'), battleFinish]);
+    if (weekday === 2) events.push([et(day, '08:00'), battleKept]);
     if (weekday === 0) {
       events.push([et(day, '11:00'), async () => {
         const w = week();
@@ -876,6 +1002,16 @@ it('plays the 2026 season', { timeout: 3_600_000 }, async () => {
   }
   for (let w = 1; w <= LAST; w++) if (!finishedWeeks.has(w)) problem(`Week ${w} never got its final stats.`);
 
+  // Sunday Battle: every week played, the scores kept through the final stats, and the leaderboard.
+  await battleKept();
+  for (let w = 1; w <= LAST; w++) if (sundayGames(w).length && !kept.has(w)) problem(`Week ${w}: the Sunday Battle never ended.`);
+  {
+    const board = (await battleState(LAST)).board;
+    for (const r of board) if (r.wins !== (battleWins.get(r.team_id) ?? 0)) problem(`${NAMES[r.team_id - 1]} has ${r.wins} Sunday Battle wins, expected ${battleWins.get(r.team_id) ?? 0}.`);
+    battleLines.push(`**Leaderboard:** ${board.slice(0, 3).map(r => `${NAMES[r.team_id - 1]} ${r.wins} ${r.wins === 1 ? 'win' : 'wins'}, ${Number(r.points).toFixed(2)} points`).join('; ')}.`);
+    notes.push(`Sunday Battle: ${kept.size} weeks; ${battleTimeouts} clocks ran out for teams in the draft room.`);
+  }
+
   const standings = await checkStandings(WEEKS);
   const bracket = playBracket();
   const [{ p: playoffs }] = await t.as<{ p: Playoffs }>(manager(3), 'select public.playoffs($1) as p', [SEASON]);
@@ -886,6 +1022,93 @@ it('plays the 2026 season', { timeout: 3_600_000 }, async () => {
   }
   if (!bracket.champion || playoffs.champion !== bracket.champion) problem(`The champion is ${playoffs.champion}, expected ${bracket.champion}.`);
   if (JSON.stringify(playoffs.places) !== JSON.stringify(bracket.places)) problem(`Final places are ${names(playoffs.places)}, expected ${names(bracket.places)}.`);
+
+  // Power rankings, recaps and records from the site's data, against this tally.
+  const extras: string[] = [];
+  {
+    const season = await t.as<MatchupResult>(manager(5), `select id::int, week, home_team::int, away_team::int, home_points::float8 as home_points,
+      away_points::float8 as away_points, final, bracket, round, slot from public.season_matchups($1)`, [SEASON]);
+    const starters = await t.as<StarterRow>(manager(5),
+      'select week, team_id::int, player_id, slot, points::float8 as points from public.season_starters($1)', [SEASON]);
+    // Every team-week with a game: the regular season, then the bracket games played here.
+    const played: [number, number][] = [
+      ...matchups.filter(m => m.week <= WEEKS).flatMap(m => [[m.home_team, m.week], [m.away_team, m.week]] as [number, number][]),
+      ...bracket.games.flatMap(g => [[g.home, WEEKS + g.round], [g.away, WEEKS + g.round]] as [number, number][]),
+    ];
+    const playedKeys = new Set(played.map(([team, week]) => `${team}:${week}`));
+    const sums = new Map<string, number>();
+    for (const x of starters) sums.set(`${x.team_id}:${x.week}`, (sums.get(`${x.team_id}:${x.week}`) ?? 0) + Number(x.points));
+    for (const key of playedKeys) {
+      const [team, week] = key.split(':').map(Number);
+      if (Math.abs((sums.get(key) ?? 0) - results.get(key)!) > 0.01) {
+        problem(`Season starters: ${NAMES[team - 1]}'s week ${week} starters add up to ${(sums.get(key) ?? 0).toFixed(2)}, expected ${results.get(key)!.toFixed(2)}.`);
+      }
+    }
+    const strays = [...sums.keys()].filter(k => !playedKeys.has(k));
+    if (strays.length) problem(`Season starters lists teams without a game: ${strays.join(', ')}.`);
+
+    // Power rankings after the regular season: all-play counted here week by week.
+    const allPlay = (week: number, team: number) => {
+      const mine = results.get(`${team}:${week}`)!;
+      const others = Array.from({ length: 12 }, (_, i) => i + 1).filter(x => x !== team).map(x => results.get(`${x}:${week}`)!);
+      return { wins: others.filter(x => mine > x).length, losses: others.filter(x => mine < x).length, ties: others.filter(x => mine === x).length };
+    };
+    const total = (weeks: number[], team: number) => weeks.map(w => allPlay(w, team))
+      .reduce((a, b) => ({ wins: a.wins + b.wins, losses: a.losses + b.losses, ties: a.ties + b.ties }), { wins: 0, losses: 0, ties: 0 });
+    const { expected } = expectedRecords(WEEKS);
+    const regularWeeks = Array.from({ length: WEEKS }, (_, i) => i + 1);
+    const own = [...expected].map(([team, e]) => ({
+      team, pf: e.pf, allPlay: total(regularWeeks, team),
+      score: 0.6 * winPct(total(regularWeeks, team)) + 0.25 * winPct(total(regularWeeks.slice(-3), team)) + 0.15 * winPct(e),
+    })).sort((a, b) => b.score - a.score || b.pf - a.pf || a.team - b.team);
+    const ranked = powerRankings(season, WEEKS);
+    if (JSON.stringify(ranked.map(r => r.team_id)) !== JSON.stringify(own.map(r => r.team))) {
+      problem(`Power rankings after week ${WEEKS} are ${ranked.map(r => r.team_id)}, expected ${own.map(r => r.team)}.`);
+    }
+    for (const r of ranked) {
+      const o = own.find(x => x.team === r.team_id)!;
+      const e = expected.get(r.team_id)!;
+      if (JSON.stringify(r.allPlay) !== JSON.stringify(o.allPlay) || r.record.wins !== e.wins || r.record.losses !== e.losses) {
+        problem(`Power rankings: ${NAMES[r.team_id - 1]} is ${JSON.stringify(r.allPlay)} all-play, ${JSON.stringify(r.record)}; expected ${JSON.stringify(o.allPlay)}, ${e.wins}-${e.losses}.`);
+      }
+    }
+
+    // A recap for every week, with the right top and bottom scores.
+    for (let week = 1; week <= LAST; week++) {
+      const recap = weekRecap(season, week, []);
+      const scores = played.filter(([, w]) => w === week).map(([team]) => results.get(`${team}:${week}`)!);
+      if (!recap) { problem(`No recap for week ${week}.`); continue; }
+      if (Math.abs(recap.high.points - Math.max(...scores)) > 0.005 || Math.abs(recap.low.points - Math.min(...scores)) > 0.005) {
+        problem(`Week ${week}'s recap has a top score of ${recap.high.points} and a low of ${recap.low.points}, expected ${Math.max(...scores)} and ${Math.min(...scores)}.`);
+      }
+    }
+
+    // Records.
+    const r = leagueRecords([{ season: SEASON, matchups: season, starters }]);
+    const best = [...playedKeys].map(k => ({ k, points: results.get(k)! })).sort((a, b) => b.points - a.points)[0];
+    if (Math.abs(r.highWeeks[0].points - best.points) > 0.005) problem(`The top week on record is ${r.highWeeks[0].points}, expected ${best.points} (${best.k}).`);
+    const games = [...matchups.filter(m => m.week <= WEEKS).map(m => [m.home_team, m.away_team, m.week]),
+      ...bracket.games.map(g => [g.home, g.away, WEEKS + g.round])];
+    const margin = Math.max(...games.map(([h, a, w]) => Math.abs(results.get(`${h}:${w}`)! - results.get(`${a}:${w}`)!)));
+    if (Math.abs(r.margins[0].margin - margin) > 0.01) problem(`The biggest win on record is ${r.margins[0].margin}, expected ${margin.toFixed(2)}.`);
+    const mostPf = Math.max(...[...expected.values()].map(e => e.pf));
+    if (Math.abs(r.mostPoints[0].points_for - mostPf) > 0.01) problem(`The most points in a season on record is ${r.mostPoints[0].points_for}, expected ${mostPf.toFixed(2)}.`);
+    const playerBest = [...playedKeys].flatMap(k => {
+      const [team, week] = k.split(':').map(Number);
+      return (Object.values(finalLineups.get(k)?.starters ?? {}).flat().filter(Boolean) as string[])
+        .map(id => ({ id, team, week, points: pointsOf(statsFor(week, id, 'final'), players.get(id)!.position) }));
+    }).sort((a, b) => b.points - a.points)[0];
+    if (Math.abs(r.playerWeeks[0].points - playerBest.points) > 0.005) {
+      problem(`The best starter week on record is ${r.playerWeeks[0].points}, expected ${playerBest.points} (${players.get(playerBest.id)?.name}, week ${playerBest.week}).`);
+    }
+    const top = (id: string) => players.get(id)?.name ?? id;
+    extras.push(
+      `**Power rankings after week ${WEEKS}:** ${ranked.slice(0, 3).map(x => `${NAMES[x.team_id - 1]} (${x.allPlay.wins}-${x.allPlay.losses} all-play, luck ${x.luck})`).join(', ')}.`, '',
+      `**Records:** top week ${NAMES[r.highWeeks[0].team_id - 1]} ${r.highWeeks[0].points} (week ${r.highWeeks[0].week}); biggest win ${r.margins[0].margin} (week ${r.margins[0].week}); `
+        + `most points ${NAMES[r.mostPoints[0].team_id - 1]} ${r.mostPoints[0].points_for}; best starter week ${top(r.playerWeeks[0].player_id)} ${r.playerWeeks[0].points} (week ${r.playerWeeks[0].week}); `
+        + `longest winning streak ${r.winStreaks[0] ? `${NAMES[r.winStreaks[0].team_id - 1]} ${r.winStreaks[0].length}` : 'none'}.`,
+    );
+  }
   await save('end');
 
   // The new season (January) --------------------------------------------------------------------
@@ -962,6 +1185,8 @@ it('plays the 2026 season', { timeout: 3_600_000 }, async () => {
       '## Notes', '', ...notes.map(n => `- ${n}`), '',
       '## Regular season', '', ...table, '',
       '## Playoffs', '', ...playoffLines, '',
+      '## Sunday Battle', '', ...battleLines.flatMap(l => [l, '']),
+      '## Power rankings and records', '', ...extras, '',
       '## Actions', '', '| Action | Done | Refused |', '| --- | --- | --- |',
       ...[...actions].sort(([a], [b]) => a.localeCompare(b)).map(([label, e]) =>
         `| ${label} | ${e.ok} | ${[...e.refused].map(([m, n]) => `${n}× ${m}`).join('<br>') || '—'} |`),

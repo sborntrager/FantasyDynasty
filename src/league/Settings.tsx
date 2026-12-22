@@ -140,6 +140,23 @@ function SettingsForm({ league, onSaved }: { league: League; onSaved: () => void
           <h2 className="subhead section">Rookie draft</h2>
           <div className="number-grid">{numberField('draft_rounds')}</div>
 
+          <h2 className="subhead section">Sunday Battle</h2>
+          <label className="check">
+            <input type="checkbox" checked={rules.battle} onChange={e => setRules({ ...rules, battle: e.target.checked })} />
+            Weekly Sunday Battle
+          </label>
+          {rules.battle && (
+            <div className="number-grid">
+              <label>Draft time (Central)
+                <input type="time" required value={rules.battle_time} onChange={e => setRules({ ...rules, battle_time: e.target.value })} />
+              </label>
+              {numberField('battle_clock')}
+            </div>
+          )}
+          <p className="sectionnote">A weekly contest apart from the dynasty league. Teams that sign up draft a QB, RB, WR, TE and flex on Sunday
+            from every player with a Sunday game, and only Sunday’s games count. A team that isn’t in the draft room is picked for.
+            The top score when the Sunday night game ends wins.</p>
+
           {canManage && <p className="section"><button className="button primary">Save settings</button></p>}
         </fieldset>
         {status && <p className={status.ok ? 'notice' : 'error'} role={status.ok ? 'status' : 'alert'}>{status.text}</p>}

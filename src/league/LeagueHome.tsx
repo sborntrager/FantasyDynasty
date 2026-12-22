@@ -2,7 +2,10 @@ import { Link } from 'react-router';
 import { useAuth } from '../auth';
 import { supabase } from '../supabase';
 import { describe, type Entry } from './activity';
-import { loadLeague, loadMembers, loadPicks, loadPlayers, loadPlayoffs, loadSpots, loadStandings, loadTeams, loadTransactions, memberName, rows, useLoad, when } from './data';
+import {
+  loadLeague, loadMembers, loadPicks, loadPlayers, loadPlayoffs, loadSeasonMatchups, loadSpots, loadStandings, loadTeams, loadTransactions, memberName, rows, useLoad, when,
+} from './data';
+import { finishedWeeks, headline, weekRecap } from './stats';
 import { nameLookup, TransactionList } from './Transactions';
 import { LoadError, Loading } from './ui';
 
@@ -12,7 +15,7 @@ export function LeagueHome() {
     const league = await loadLeague();
     return Promise.all([league, loadTeams(), loadMembers(), loadSpots(),
       rows<Entry[]>(supabase.from('audit_log').select('id, action, details, actor, created_at').order('id', { ascending: false }).limit(30)),
-      loadTransactions(10), loadPlayers(), loadPicks(), loadStandings(league.season), loadPlayoffs(league.season)] as const);
+      loadTransactions(10), loadPlayers(), loadPicks(), loadStandings(league.season), loadPlayoffs(league.season), loadSeasonMatchups(league.season)] as const);
   }, []);
 
   if (error) return <LoadError error={error} />;
@@ -26,6 +29,8 @@ export function LeagueHome() {
   const faab = league.rules.waiver_type === 'faab';
   const manager = (team: number) => members.find(m => m.team_id === team);
   const names = new Map(members.map(m => [m.user_id, memberName(m)]));
+  const recapWeek = finishedWeeks(data[10]).at(-1);
+  const recap = recapWeek ? weekRecap(data[10], recapWeek, []) : null;
 
   return (
     <main className="shell">
@@ -38,6 +43,10 @@ export function LeagueHome() {
         <Link to="/scoreboard">Scoreboard</Link>
         <Link to="/league/playoffs">Playoffs</Link>
         <Link to="/league/history">History</Link>
+        <Link to="/league/power">Power rankings</Link>
+        <Link to="/league/recap">Recap</Link>
+        <Link to="/league/records">Records</Link>
+        <Link to="/league/battle">Sunday Battle</Link>
         <Link to="/draft">Rookie draft</Link>
         <Link to="/league/picks">Draft picks</Link>
         <Link to="/league/transactions">Transactions</Link>
@@ -45,6 +54,10 @@ export function LeagueHome() {
 
       {playoffs.champion && (
         <p className="champion" role="status"><span>{league.season} champion</span> {data[1].find(t => t.id === playoffs.champion)?.name}</p>
+      )}
+      {recap && !playoffs.champion && (
+        <p className="recap-line"><Link className="strong" to={`/league/recap/${league.season}/${recap.week}`}>Week {recap.week} recap</Link>{' '}
+          {headline(recap, id => data[1].find(t => t.id === id)?.name ?? 'A team')}</p>
       )}
       <div className="scroll">
         <table className="people" aria-label="Teams">

@@ -9,8 +9,10 @@ const status = (s: unknown) => (s && s !== 'active' ? ` (${STATUS_NAMES[s as Ros
 const list = (names: string[]) => (names.length <= 4 ? names.join(', ') : `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`);
 // Dates (the trade deadline) read as “Nov 18”.
 const day = (v: string) => new Date(`${v}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+// Times (the Sunday Battle draft, Central) read as “11:00 AM CT”.
+const clockTime = (v: string) => new Date(`2000-01-01T${v}:00`).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + ' CT';
 const value = (v: unknown) => (v === null ? 'none' : typeof v === 'boolean' ? (v ? 'on' : 'off') : typeof v !== 'string' ? String(v)
-  : RULE_VALUES[v] ?? (/^\d{4}-\d{2}-\d{2}$/.test(v) ? day(v) : `“${v}”`));
+  : RULE_VALUES[v] ?? (/^\d{4}-\d{2}-\d{2}$/.test(v) ? day(v) : /^\d{2}:\d{2}$/.test(v) ? clockTime(v) : `“${v}”`));
 const between = (teams: unknown) => (teams as string[]).join(' and ');
 
 /** One line of league activity, in plain words. `who` is the name of the person who did it. */
@@ -72,6 +74,10 @@ export function describe(entry: Entry, who: string): string {
         + (d.draft_order ? `; ${(d.draft_order as string[])[0]} picks first in the ${d.season} draft` : '');
     case 'pick moved':
       return `${who} moved the ${d.pick} pick from ${d.from} to ${d.to}`;
+    case 'battle won': {
+      const teams = d.teams as string[];
+      return `${teams.join(' and ')} ${teams.length > 1 ? 'tied for the win' : 'won'} in the week ${d.week} Sunday Battle with ${Number(d.points).toFixed(2)} points`;
+    }
     default:
       return `${who}: ${entry.action}`;
   }
