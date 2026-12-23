@@ -7,6 +7,7 @@ import {
   type League, type Pick, type Player, type Trade, type TradeItem,
 } from './data';
 import { TradeAnalysis } from './TradeAnalysis';
+import { TradeIdeas } from './TradeIdeas';
 import { nameLookup, type Names } from './Transactions';
 import { LoadError, Loading, PlayerName, useAction } from './ui';
 import { loadAnalysis, type Analysis } from './value';
@@ -157,6 +158,7 @@ export function Trades() {
           </>))}
         </TradeSection>
       )}
+      {mine && <TradeIdeas mine={mine} analysis={analysis} picks={picks} players={byId} n={n} />}
       <TradeSection title="Recent trades" empty="No trades yet.">{past.map(t => card(t))}</TradeSection>
     </main>
   );
@@ -175,7 +177,7 @@ function StartTrade({ teams }: { teams: { id: number; name: string }[] }) {
   const navigate = useNavigate();
   return (
     <div className="draft-filters two start-trade">
-      <label>Start a trade with
+      <label>Analyze or offer a trade with
         <select value="" onChange={e => e.target.value && navigate(`/trades/new/${e.target.value}`)}>
           <option value="">Choose a team</option>
           {teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -191,6 +193,8 @@ export function TradeBuilder() {
   const { teamId } = useParams();
   const [params] = useSearchParams();
   const counter = Number(params.get('counter')) || null;
+  // Trade ideas open here with their players and picks already chosen: ?items=p:<player>,k:<pick>.
+  const preset = (params.get('items') ?? '').split(',').filter(k => /^(p|k):\w+$/.test(k));
   const { access } = useAuth();
   const { data, error } = useLoad(() => Promise.all([loadTeams(), loadSpots(), loadPlayers(), loadRatings(), loadPicks(), counter ? loadTrades() : Promise.resolve([]), loadAnalysis()]),
     [teamId, counter]);
@@ -202,19 +206,19 @@ export function TradeBuilder() {
   if (!mine) return <main className="shell narrow"><h1>Propose a trade</h1><p className="sectionnote">You need a team to make trades.</p></main>;
   if (!them || them.id === mine.id) return <main className="shell narrow"><h1>Propose a trade</h1><p className="sectionnote"><Link to="/trades">Choose a team to trade with</Link></p></main>;
   const original = trades.find(t => t.id === counter && t.status === 'offered' && t.to_team === mine.id && t.from_team === them.id);
-  return <OfferForm key={`${them.id}-${original?.id}`} mine={mine.id} them={them.id} n={nameLookup(teams, players, picks)} spots={spots} players={players}
-    ratings={ratings} picks={picks} original={original} analysis={analysis} />;
+  return <OfferForm key={`${them.id}-${original?.id}-${preset.join()}`} mine={mine.id} them={them.id} n={nameLookup(teams, players, picks)} spots={spots} players={players}
+    ratings={ratings} picks={picks} original={original} preset={preset} analysis={analysis} />;
 }
 
 const key = (i: { player_id: string | null; pick_id: number | null }) => (i.player_id ? `p:${i.player_id}` : `k:${i.pick_id}`);
 
-function OfferForm({ mine, them, n, spots, players, ratings, picks, original, analysis }: {
+function OfferForm({ mine, them, n, spots, players, ratings, picks, original, preset, analysis }: {
   mine: number; them: number; n: Names; spots: { player_id: string; team_id: number }[]; players: Player[];
-  ratings: Map<string, number>; picks: Pick[]; original?: Trade; analysis: Analysis;
+  ratings: Map<string, number>; picks: Pick[]; original?: Trade; preset: string[]; analysis: Analysis;
 }) {
   const navigate = useNavigate();
   // A counteroffer starts from the offer it answers.
-  const [chosen, setChosen] = useState(() => new Set(original?.items.map(key) ?? []));
+  const [chosen, setChosen] = useState(() => new Set(original?.items.map(key) ?? preset));
   const [message, setMessage] = useState('');
   const { busy, error, run } = useAction();
   const byId = new Map(players.map(p => [p.id, p]));
@@ -279,8 +283,9 @@ function OfferForm({ mine, them, n, spots, players, ratings, picks, original, an
 
   return (
     <main className="shell">
-      <title>Propose a trade</title>
-      <div className="heading"><h1>{original ? 'Counteroffer' : 'Propose a trade'}</h1><small><Link to="/trades">Trades</Link></small></div>
+      <title>{original ? 'Counteroffer' : 'Build a trade'}</title>
+      <div className="heading"><h1>{original ? 'Counteroffer' : 'Build a trade'}</h1><small><Link to="/trades">Trades</Link></small></div>
+      <p className="sectionnote">Check players and picks on both sides. The trade analyzer below updates as you go; nothing is sent until you press Send offer.</p>
       <form onSubmit={send}>
         <fieldset disabled={busy}>
           <div className="offer">

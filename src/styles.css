@@ -448,3 +448,8 @@ details > summary { cursor: pointer; }
 @media(max-width: 380px) {
   .sections a { font-size: .72rem; }
 }
+/* Trade ideas */
+.idea h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; color: var(--ink); }
+.idea h3 .tag { display: inline; color: var(--green); font-size: .78rem; letter-spacing: 0; }
+.idea h4 { margin: 0 0 4px; font-size: .85rem; color: var(--muted); }
+.idea .lineup-change { margin: 0; line-height: 1.5; }

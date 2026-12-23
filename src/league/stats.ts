@@ -365,12 +365,20 @@ export function lineupPoints(ids: string[], position: (id: string) => Position |
 
 export type TradeAsset = { from_team: number; player_id: string | null; pick_id: number | null };
 export type TradeSide = {
-  team: number; gets: { asset: TradeAsset; value: Value; pick?: PickValue }[]; total: Value; lineupBefore: number; lineupAfter: number;
+  team: number; gets: { asset: TradeAsset; value: Value; pick?: PickValue }[]; total: Value; tradeValue: number; lineupBefore: number; lineupAfter: number;
 };
 
 /**
+ * Trade value weighs stars more than depth: a rating squared over 100, so a 100 counts 100, a 70 counts 49 and a
+ * 50 counts 25. Two 50s don't add up to a 100.
+ */
+export const tradeValue = (rating: number) => (rating * rating) / 100;
+/** About even when the smaller side's trade value is at least this share of the larger: for one player each, ratings within 10%. */
+export const EVEN_SHARE = 0.81;
+
+/**
  * What each team gets, valued, with its starting lineup's next-season points a game before and after (players
- * only; picks aren't counted there). About even when the rating totals are within 10%.
+ * only; picks aren't counted there). About even when the trade values are within EVEN_SHARE.
  */
 export function analyzeTrade(teams: [number, number], assets: TradeAsset[], ctx: {
   rosters: Map<number, string[]>; positions: Map<string, Position>; values: Map<string, Value>; slots: Record<SlotKey, number>;
@@ -391,10 +399,11 @@ export function analyzeTrade(teams: [number, number], assets: TradeAsset[], ctx:
     return {
       team, gets,
       total: gets.reduce((sum, g) => ({ rating: sum.rating + g.value.rating, points3: round2(sum.points3 + g.value.points3), ppg: sum.ppg + g.value.ppg }), { ...NO_VALUE }),
+      tradeValue: Math.round(gets.reduce((sum, g) => sum + tradeValue(g.value.rating), 0)),
       lineupBefore: lineup(before), lineupAfter: lineup(after),
     };
   });
-  const [a, b] = sides.map(s => s.total.rating);
-  const even = Math.abs(a - b) <= 0.1 * Math.max(a, b);
-  return { sides, even, ahead: even ? null : a > b ? sides[0].team : sides[1].team, difference: Math.abs(a - b) };
+  const [a, b] = sides.map(s => s.gets.reduce((sum, g) => sum + tradeValue(g.value.rating), 0));
+  const even = Math.min(a, b) >= EVEN_SHARE * Math.max(a, b);
+  return { sides, even, ahead: even ? null : a > b ? sides[0].team : sides[1].team, difference: Math.round(Math.abs(a - b)) };
 }

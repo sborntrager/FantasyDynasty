@@ -27,7 +27,7 @@ export function TradeAnalysis({ teams, assets, analysis, picks, players, n }: {
   });
   const name = (id: string) => players.get(id)?.name ?? 'a rookie';
   const verdict = result.even ? 'About even'
-    : `${n.team(result.ahead)} gets more value (+${result.difference} rating)`;
+    : `${n.team(result.ahead)} gets more value (+${result.difference} trade value)`;
   return (
     <section className="analysis" aria-label="Trade analyzer">
       <h3>Trade analyzer <span className={result.even ? 'even' : 'ahead'}>{verdict}</span></h3>
@@ -49,7 +49,7 @@ export function TradeAnalysis({ teams, assets, analysis, picks, players, n }: {
                   );
                 })}
                 {!side.gets.length && <li className="muted">Nothing yet</li>}
-                <li className="total"><small>Total {side.total.rating} · {thousands(side.total.points3)} pts</small></li>
+                <li className="total"><small>Trade value {side.tradeValue} · {thousands(side.total.points3)} pts</small></li>
               </ul>
               <p className="lineup-change">Starting lineup next season: {side.lineupBefore.toFixed(1)} → {side.lineupAfter.toFixed(1)} a game
                 {' '}<span className={change > 0.05 ? 'up' : change < -0.05 ? 'down' : ''}>({change >= 0 ? '+' : ''}{change.toFixed(1)})</span></p>
@@ -57,8 +57,10 @@ export function TradeAnalysis({ teams, assets, analysis, picks, players, n }: {
           );
         })}
       </div>
-      <p className="sectionnote">Dynasty Outlook rating, and expected points over the next three seasons (full PPR). A pick counts as the rookie
-        taken at that spot in the latest class. The lineup line counts players only.</p>
+      <p className="sectionnote">Each line shows the Dynasty Outlook rating and expected points over the next three seasons (full PPR). Trade value
+        weighs stars more: a rating squared over 100, so a 100 counts 100 and a 50 counts 25, and two 50s don’t add up to a 100. About even means
+        within 81% of each other (ratings within 10% for one player each). A pick counts as the rookie taken at that spot in the latest class.
+        The lineup line counts players only.</p>
     </section>
   );
 }

@@ -157,13 +157,17 @@ describe('trade values', () => {
     const ctxTrade = { rosters, positions, values, slots, pick: () => ({ overall: 1, how: 'mid' as const, comparable: 'r1', value: values.get('r1')! }) };
     const even = analyzeTrade([1, 2], [{ from_team: 1, player_id: 'qa', pick_id: null }, { from_team: 2, player_id: 'qb', pick_id: null }, { from_team: 2, player_id: null, pick_id: 9 }], ctxTrade);
     expect(even.sides.map(s => s.total.rating)).toEqual([115, 80]);
-    expect(even.even).toBe(false);
-    expect(even.ahead).toBe(1);
+    // An 80 for a 60 and a 55: more rating on one side, but the star evens it out (64 against 66 in trade value).
+    expect(even.sides.map(s => s.tradeValue)).toEqual([66, 64]);
+    expect(even.even).toBe(true);
     expect(even.sides[0]).toMatchObject({ lineupBefore: 32, lineupAfter: 30 }); // qa 20 + rd 12, then qb 18 + rd 12
     expect(even.sides[1]).toMatchObject({ lineupBefore: 33, lineupAfter: 35 });
     const close = analyzeTrade([1, 2], [{ from_team: 1, player_id: 'rd', pick_id: null }, { from_team: 2, player_id: 'rc', pick_id: null }], ctxTrade);
     expect(close.even).toBe(false);
     const level = analyzeTrade([1, 2], [{ from_team: 1, player_id: 'qb', pick_id: null }, { from_team: 2, player_id: null, pick_id: 9 }], ctxTrade);
-    expect(level).toMatchObject({ even: true, ahead: null, difference: 5 });
+    expect(level).toMatchObject({ even: true, ahead: null, difference: 6 }); // a 60 for a 55: ratings within 10%
+    const twoForOne = analyzeTrade([1, 2], [{ from_team: 1, player_id: 'qa', pick_id: null }, { from_team: 2, player_id: 'rc', pick_id: null },
+      { from_team: 2, player_id: 'rd', pick_id: null }], ctxTrade);
+    expect(twoForOne).toMatchObject({ even: false, ahead: 2, difference: 23 }); // 50 + 40 is more rating than 80, but not a star's worth
   });
 });
